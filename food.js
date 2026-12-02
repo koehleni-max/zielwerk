@@ -196,7 +196,7 @@ Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
     const brand = String(Array.isArray(pr.brands) ? pr.brands[0] || '' : pr.brands || '').split(',')[0].replace(/^[a-z]{2}:/, '').trim();
     return { n: pr.product_name + (brand ? ` · ${brand}` : ''), k: Math.round(k), p: r(nu.proteins_100g), c: r(nu.carbohydrates_100g), f: r(nu.fat_100g), por: 100, u: 'g' };
   }
-  async function searchOnline(q) {
+  async function searchOnline(q, store) {
     const run = async (query) => {
       const res = await fetch('https://search.openfoodfacts.org/search?page_size=15&langs=de&q=' + encodeURIComponent(query));
       if (!res.ok) throw new Error('Die Online-Suche ist gerade nicht erreichbar.');
@@ -207,9 +207,11 @@ Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
     };
     // zuerst Produkte aus Deutschland, sonst weltweit
     let out = [];
+    if (store) q = `${q} stores:"${store}"`; // nur Produkte, die es in diesem Markt gibt
     try { out = await run(`${q} countries:"en:germany"`); } catch (e) { /* zweiter Versuch unten */ }
     return out.length ? out : run(q);
   }
+  const STORES = ['Aldi', 'Lidl', 'Rewe', 'Edeka', 'Penny', 'Netto', 'Kaufland', 'Norma', 'Globus', 'tegut', 'dm', 'Rossmann'];
   async function barcode(code) {
     const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments`);
     if (!res.ok) return null;
@@ -218,7 +220,7 @@ Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
   }
 
   FP.food = {
-    ITEMS,
+    ITEMS, STORES,
     search, searchOnline, barcode,
     buildDay,
     ranking(scope) {

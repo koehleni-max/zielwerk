@@ -482,7 +482,8 @@
       add = `<div class="row"><input type="search" id="fdSearch" value="${esc(f.q)}" placeholder="Lebensmittel suchen, z. B. Skyr" autocomplete="off" style="flex:1;min-width:160px" aria-label="Lebensmittel suchen">
           <button class="btn small" data-act="scan">Barcode scannen</button></div>
         <div id="fdResults">${fdResultsHtml()}</div>
-        <div class="row" style="margin-top:10px"><button class="btn ghost small" data-act="fdonline">Online suchen</button><button class="btn ghost small" data-act="fdmanualopen">Eigenes eingeben</button></div>`;
+        <div class="row" style="margin-top:10px"><select id="fdStore" aria-label="Supermarkt" style="width:auto;flex:1;min-width:150px"><option value="">Alle Supermärkte</option>${FP.food.STORES.map((s) => `<option${ui.fdStore === s ? ' selected' : ''}>${s}</option>`).join('')}</select><button class="btn small" data-act="fdonline">Produkte suchen</button><button class="btn ghost small" data-act="fdmanualopen">Eigenes eingeben</button></div>
+        <small class="muted" style="display:block;margin-top:8px">Sucht in der freien Produktdatenbank Open Food Facts – auch Eigenmarken wie Milbona, ja!, Gut &amp; Günstig oder K-Classic.</small>`;
     }
     return `<section class="card"><div class="row between"><h2 style="margin:0">Tagebuch heute</h2><b>${nf(t.k)} / ${nf(plan.kcal)} kcal</b></div>
         <div class="progress" style="margin:12px 0 8px"><i style="width:${Math.min(100, Math.round((t.k / plan.kcal) * 100))}%"></i></div>
@@ -722,8 +723,9 @@
       ui.fd.q = q; ui.fd.msg = 'Suche online …'; ui.fd.results = [];
       document.getElementById('fdResults').innerHTML = fdResultsHtml();
       try {
-        ui.fd.results = await FP.food.searchOnline(q);
-        ui.fd.msg = ui.fd.results.length ? '' : 'Nichts gefunden – versuch einen anderen Begriff oder gib es selbst ein.';
+        ui.fdStore = (document.getElementById('fdStore') || {}).value || '';
+        ui.fd.results = await FP.food.searchOnline(q, ui.fdStore);
+        ui.fd.msg = ui.fd.results.length ? '' : ui.fdStore ? `Bei ${ui.fdStore} nichts gefunden – versuch „Alle Supermärkte“ oder einen anderen Begriff.` : 'Nichts gefunden – versuch einen anderen Begriff oder gib es selbst ein.';
       } catch (e) { ui.fd.msg = e.message || 'Die Online-Suche ist gerade nicht erreichbar.'; }
       const box = document.getElementById('fdResults');
       if (box) box.innerHTML = fdResultsHtml();
@@ -756,7 +758,7 @@
     if (t.type === 'range') t.parentElement.querySelector('output').textContent = t.name === 'weeks' ? `${t.value} Wochen` : t.value;
     else if (t.id === 'fdSearch') {
       ui.fd.q = t.value; ui.fd.results = FP.food.search(t.value);
-      ui.fd.msg = t.value.trim().length >= 2 && !ui.fd.results.length ? 'Nicht in der eingebauten Liste – tippe auf „Online suchen“.' : '';
+      ui.fd.msg = t.value.trim().length >= 2 && !ui.fd.results.length ? 'Nicht in der eingebauten Liste – tippe auf „Produkte suchen“.' : '';
       document.getElementById('fdResults').innerHTML = fdResultsHtml();
     }
     else if (t.name === 'amount' && ui.fd.sel && t.form && t.form.dataset.form === 'fdadd') {
