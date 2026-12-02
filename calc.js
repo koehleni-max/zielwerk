@@ -478,8 +478,11 @@
     const parts = kinds.map((g) => { const pg = { ...p, goal: g, goals: gs }; return { g, pg, plan: single(pg, log) }; });
     const main = parts[0].plan;
     const src = (parts.find((x) => x.g === 'fat' || x.g === 'muscle') || parts[0]).plan; // gibt die Kalorien vor
-    const protein = src.bar ? src.protein : Math.max(...parts.map((x) => x.plan.protein));
-    const carbs = src.bar ? src.carbs : Math.max(50, Math.round((src.kcal - protein * 4 - src.fat * 9) / 4));
+    const style = p.style || [];
+    let protein = src.bar ? src.protein : Math.max(...parts.map((x) => x.plan.protein));
+    if (style.includes('protein')) protein = Math.round(protein * 1.15); // eiweißreich: 15 % mehr Protein
+    const carbs = src.bar && !style.includes('protein') ? src.carbs : Math.max(src.bar ? 30 : 50, Math.round((src.kcal - protein * 4 - src.fat * 9) / 4));
+    const fiber = style.includes('fiber') ? Math.max(35, Math.round((src.kcal / 1000) * 16)) : 30;
     const endu = parts.find((x) => x.g === 'endurance');
     // Eigene Werte aus dem Profil überschreiben die berechneten
     const auto = { kcal: src.kcal, protein, fat: src.fat, carbs, water: src.water };
@@ -490,7 +493,7 @@
     if (!own('kcal') && own('carbs')) v.kcal = roundTo(v.protein * 4 + v.carbs * 4 + v.fat * 9, 10);
     const customized = ['kcal', 'protein', 'fat', 'carbs', 'water'].filter(own);
     return {
-      ...main, ...v, auto, customized, tdee: src.tdee, bmr: src.bmr, bar: src.bar,
+      ...main, ...v, auto, customized, fiber: src.bar ? Math.min(fiber, 25) : fiber, tdee: src.tdee, bmr: src.bmr, bar: src.bar,
       parts: parts.map((x) => ({ g: x.g, pg: x.pg, status: x.plan.status, verdict: x.plan.verdict, weekTarget: x.plan.weekTarget })),
       training: buildTraining(p, endu ? endu.plan.metricNow : 0),
     };

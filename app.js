@@ -4,7 +4,7 @@
   const app = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const fresh = () => ({ profile: null, log: [], days: {}, customPlan: null, best: 0 });
+  const fresh = () => ({ profile: null, log: [], days: {}, customPlan: null, best: 0, meals: [] });
   let state = fresh();
   const ui = { loading: true, tab: 'home', step: 0, draft: null, editing: false, err: '', authMode: 'login', authMsg: '', ff: null, ffKey: '', planDraft: null, waterGoal: 8, fd: { q: '', results: [], sel: null, manual: false, msg: '' } };
 
@@ -16,9 +16,15 @@
   const DIET = { normal: 'Normal', mixed: 'Gemischt', fastfood: 'Nur Fast Food' };
   const STATUS = { ok: ['Realistisch', 'ok'], ambitious: ['Ambitioniert', 'warn'], unrealistic: ['Zeitraum zu knapp', 'bad'], done: ['Ziel erreicht', 'ok'] };
   const NUM = ['age', 'height', 'weight', 'days', 'minutes', 'weeks', 'targetWeight', 'liftNow', 'liftTarget', 'runDist', 'barMonths', 'barKcal', 'barProtein', 'barPortion', 'barMeals'];
-  const MULTI = ['cond', 'gear', 'goals'];
+  const MULTI = ['cond', 'gear', 'goals', 'style'];
+  const STYLE = [['protein', 'Eiweißreich', '15 % mehr Protein'], ['nutrient', 'Nährstoffreich', 'viele Vitamine und Mineralstoffe'], ['fiber', 'Ballaststoffreich', 'macht lange satt']];
+  const STYLE_TIPS = {
+    protein: ['Eiweißreich', 'Zu jeder Mahlzeit eine Proteinquelle: Magerquark, Skyr, Hüttenkäse, Eier, Hähnchen, Pute, Fisch, Thunfisch, Tofu, Linsen, Harzer Käse. Als Snack: Proteinshake, Skyr oder Beef Jerky.'],
+    nutrient: ['Nährstoffreich', 'Täglich 3 Portionen Gemüse und 2 Portionen Obst, möglichst bunt. Dazu regelmäßig Nüsse, Hülsenfrüchte, Eier, Vollkorn und 1–2× pro Woche fetter Fisch (Lachs, Hering). Wenig stark Verarbeitetes.'],
+    fiber: ['Ballaststoffreich', 'Haferflocken, Vollkornbrot und -nudeln, Linsen, Bohnen, Kichererbsen, Leinsamen, Chiasamen, Beeren, Äpfel, Brokkoli, Möhren. Menge langsam steigern und viel trinken, sonst drückt der Bauch.'],
+  };
   const goalNames = (p) => FP.goalsOf(p).map((g) => GOALS[g]).join(' + ');
-  const DEFAULTS = { goals: null, sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', barKcal: '', barProtein: '', barPortion: '', barMeals: '', cond: [], healthNote: '', fast: 'off', fastStart: '12:00' };
+  const DEFAULTS = { goals: null, sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', barKcal: '', barProtein: '', barPortion: '', barMeals: '', cond: [], style: [], healthNote: '', fast: 'off', fastStart: '12:00' };
   const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const QUOTES = ['Du musst nicht perfekt sein – nur heute wieder auftauchen.', 'Eine Einheit ändert wenig. Hundert ändern alles.', 'Motivation bringt dich los, Gewohnheit bringt dich an.', 'Ein schlechtes Training schlägt kein Training.', 'Dein zukünftiges Ich bedankt sich für heute.', 'Kleine Schritte zählen – solange du sie gehst.', 'Fortschritt ist leise. Bleib dran, bis er laut wird.', 'Heute zählt nur, was du heute tust.', 'Nicht die Waage entscheidet, sondern die Summe deiner Tage.', 'Müde ist kein Grund, nur ein Gefühl.'];
 
@@ -211,6 +217,7 @@
       body = `<div><span class="label">Wie willst du essen?</span>${seg('diet', [
           ['normal', 'Normal', 'selbst kochen, flexibel'], ['mixed', 'Gemischt', 'eine Fast-Food-Mahlzeit am Tag'],
           ['fastfood', 'Nur Fast Food', 'der Plan rechnet komplett mit Fast Food']], d.diet)}</div>
+        <div><span class="label">Worauf legst du Wert? (optional, mehrere möglich)</span>${seg('style', STYLE, d.style, '', 'checkbox')}</div>
         ${d.diet !== 'normal' ? `<div><span class="label">Welches Fast Food?</span>${seg('ffScope', [
           ['mcd', "Nur McDonald's"], ['all', 'Alles', 'Burger, Döner, Subway, Pizza, Asia']], d.ffScope)}</div>` : ''}
         ${fastOk ? `<div><span class="label">Intervallfasten</span>${seg('fast', [['off', 'Aus'], ['14:10', '14:10', 'sanfter Einstieg'], ['16:8', '16:8', 'der Klassiker'], ['18:6', '18:6', 'für Geübte']], d.fast)}</div>
@@ -493,6 +500,8 @@
         <div class="legend" style="margin-bottom:16px"><span>${nf(t.p)} / ${nf(plan.protein)} g Protein</span><span>${nf(t.c)} g KH</span><span>${nf(t.f)} g Fett</span><span>${left >= 0 ? `noch ${nf(left)} kcal frei` : `${nf(-left)} kcal drüber`}</span></div>
         ${add}
         ${list.length ? `<ul class="list" style="margin-top:14px">${list.map((i, ix) => `<li><span>${esc(i.n)}<small class="muted" style="display:block">${nf(i.a, i.a % 1 ? 1 : 0)} ${i.u === 'g' ? 'g' : 'Portion'}</small></span><em>${nf(i.k)} kcal · ${nf(i.p)} g P <button class="x" data-act="fddel" data-i="${ix}" aria-label="Eintrag löschen">×</button></em></li>`).join('')}</ul>` : ''}
+        ${list.length ? '<div class="row" style="margin-top:12px"><button class="btn ghost small" data-act="mealsave">Heutige Einträge als Mahlzeit speichern</button></div>' : ''}
+        ${(state.meals || []).length ? `<h3 style="margin:18px 0 8px">Gespeicherte Mahlzeiten</h3><ul class="list">${state.meals.map((m, ix) => { const s = m.items.reduce((a, i) => ({ k: a.k + i.k, p: a.p + i.p }), { k: 0, p: 0 }); return `<li><span>${esc(m.n)}<small class="muted" style="display:block">${m.items.length} ${m.items.length === 1 ? 'Eintrag' : 'Einträge'} · ${nf(s.k)} kcal · ${nf(s.p)} g P</small></span><em><button class="btn small" data-act="mealadd" data-i="${ix}">Eintragen</button> <button class="x" data-act="mealdel" data-i="${ix}" aria-label="Mahlzeit löschen">×</button></em></li>`; }).join('')}</ul>` : ''}
         <p class="muted" style="margin:14px 0 0;font-size:.8rem">Eingebaute Werte sind Durchschnittswerte. Online-Suche und Barcodes kommen von Open Food Facts.</p>
       </section>`;
   }
@@ -560,10 +569,11 @@
     return `<section class="card hero"><div class="eyebrow">Ernährung · ${plan.bar ? 'nach Magen-OP' : DIET[p.diet]}${fa ? ` · Fasten ${fa.label}` : ''}</div><h1>${nf(plan.kcal)} kcal pro Tag</h1>
         <p style="margin:12px 0 14px" class="muted">Dein Verbrauch liegt bei etwa ${nf(plan.tdee)} kcal (Grundumsatz ${nf(plan.bmr)}) → ${diffTxt}.</p>
         <div class="macrobar"><i style="width:${(kp / tot) * 100}%"></i><i style="width:${(kc / tot) * 100}%"></i><i style="width:${(kf / tot) * 100}%"></i></div>
-        <div class="legend"><span><i style="background:var(--accent)"></i>${nf(plan.protein)} g Protein</span><span><i style="background:#6fd3ff"></i>${nf(plan.carbs)} g Kohlenhydrate</span><span><i style="background:var(--warn)"></i>${nf(plan.fat)} g Fett</span><span>${nf(plan.water, 1)} l Wasser</span></div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>${nf(plan.protein)} g Protein</span><span><i style="background:#6fd3ff"></i>${nf(plan.carbs)} g Kohlenhydrate</span><span><i style="background:var(--warn)"></i>${nf(plan.fat)} g Fett</span><span>${nf(plan.water, 1)} l Wasser</span><span>mind. ${nf(plan.fiber)} g Ballaststoffe</span></div>
         ${plan.customized.length ? `<div class="note" style="margin-top:14px"><p>Du nutzt eigene Werte (berechnet wären ${nf(plan.auto.kcal)} kcal, ${nf(plan.auto.protein)} g Protein).${plan.customized.includes('kcal') || plan.customized.includes('carbs') ? ` Mit ${nf(plan.kcal)} kcal ${Math.abs(plan.kcal - plan.tdee) < 50 ? 'hältst du dein Gewicht etwa' : `${plan.kcal < plan.tdee ? 'nimmst du rechnerisch etwa' : 'nimmst du rechnerisch etwa'} ${nf((Math.abs(plan.kcal - plan.tdee) * 7) / 7700, 2)} kg pro Woche ${plan.kcal < plan.tdee ? 'ab' : 'zu'}`}.` : ''}</p></div>` : ''}
         <div class="row" style="margin-top:14px"><button class="btn ghost small" data-act="tab" data-tab="me">Kalorien &amp; Nährwerte selbst einstellen</button></div>
       </section>
+      ${(p.style || []).length ? `<section class="card"><h2>Dein Ernährungsstil</h2>${STYLE.filter(([k]) => p.style.includes(k)).map(([k]) => `<div class="meal"><h3>${STYLE_TIPS[k][0]}</h3><small class="muted">${STYLE_TIPS[k][1]}</small></div>`).join('')}</section>` : ''}
       ${diaryCard(plan)}
       ${plan.adjust && plan.adjust.tdeeCorr ? adjustBox(plan) : ''}
       ${plan.bar ? barHtml : full ? ffHtml : p.diet === 'mixed' ? ffHtml + normal : normal + ffHtml}`;
@@ -608,7 +618,7 @@
       ['Ziel', `${goalNames(p)} · ${goalLine(p)}`], ['Zeitraum', `${p.weeks} Wochen ab ${new Date(p.startDate + 'T00:00:00').toLocaleDateString('de-DE')}`],
       ['Körper', `${p.sex === 'm' ? 'Männlich' : 'Weiblich'}, ${p.age} Jahre, ${p.height} cm, Start ${nf(p.weight, 1)} kg`],
       ['Gesundheit', health], ['Training', `${p.days}× pro Woche, ${p.minutes} min, ${EQUIP[p.equip]}${gear}`], ['Erfahrung', EXP[p.exp]],
-      ['Ernährung', DIET[p.diet] + (fa ? ` · Fasten ${fa.label} (${fa.start}–${fa.end} Uhr)` : '')],
+      ['Ernährung', DIET[p.diet] + STYLE.filter(([k]) => (p.style || []).includes(k)).map(([, l]) => ` · ${l}`).join('') + (fa ? ` · Fasten ${fa.label} (${fa.start}–${fa.end} Uhr)` : '')],
     ];
     const c = p.custom || {}, a = plan.auto;
     const cf = (k, label, unit, auto, attrs) => num('c_' + k, label, c[k] > 0 ? c[k] : '', unit, `placeholder="${auto}" ${attrs}`);
@@ -732,6 +742,19 @@
       ui.fd.sel = r; render();
     }
     else if (act === 'fdclear') { ui.fd = { q: '', results: [], sel: null, manual: false, msg: '' }; render(); }
+    else if (act === 'mealsave') {
+      const items = (dayOf(today).food || []).map((i) => ({ ...i }));
+      const name = (prompt('Name der Mahlzeit, z. B. „Frühstück Standard“:') || '').trim().slice(0, 40);
+      if (!name || !items.length) return;
+      state.meals = (state.meals || []).filter((m) => m.n !== name).concat({ n: name, items });
+      await persist(); render(); toast('Mahlzeit gespeichert.');
+    }
+    else if (act === 'mealadd') {
+      const m = (state.meals || [])[el.dataset.i]; if (!m) return;
+      const d = touch(today); d.food = (d.food || []).concat(m.items.map((i) => ({ ...i })));
+      render(); persistSoon(); toast(`„${m.n}“ eingetragen.`);
+    }
+    else if (act === 'mealdel') { if (confirm('Gespeicherte Mahlzeit löschen?')) { state.meals.splice(Number(el.dataset.i), 1); await persist(); render(); } }
     else if (act === 'customreset') { state.profile.custom = {}; ui.ffKey = ''; await persist(); render(); toast('Es gelten wieder die berechneten Werte.'); }
     else if (act === 'fdmanualopen') { ui.fd.manual = true; render(); }
     else if (act === 'fddel') { const d = touch(today); d.food.splice(Number(el.dataset.i), 1); render(); persistSoon(); }
@@ -877,6 +900,7 @@
       days: d.days && typeof d.days === 'object' ? d.days : {},
       customPlan: Array.isArray(d.customPlan) ? d.customPlan : null,
       best: d.best || 0,
+      meals: Array.isArray(d.meals) ? d.meals : [],
     });
     // ältere Daten: ein einzelnes Ziel und ein gemeinsames Messwert-Feld
     const p = state.profile;
