@@ -333,7 +333,7 @@
     return `<div class="note ${plan.adjust.ahead ? 'good' : 'warn'}"><p><b>Plan-Anpassung:</b> ${esc(plan.adjust.text)}</p>${plan.adjust.adherence ? `<p>${esc(plan.adjust.adherence)}</p>` : ''}</div>`;
   }
   function foodTotals(d) {
-    return (dayOf(d).food || []).reduce((a, i) => ({ k: a.k + i.k, p: a.p + i.p, c: a.c + i.c, f: a.f + i.f }), { k: 0, p: 0, c: 0, f: 0 });
+    return (dayOf(d).food || []).reduce((a, i) => ({ k: a.k + i.k, p: a.p + i.p, c: a.c + i.c, f: a.f + i.f, b: a.b + (i.b || 0) }), { k: 0, p: 0, c: 0, f: 0, b: 0 });
   }
   function fastBox(p) {
     const st = FP.fastState(p, new Date());
@@ -468,7 +468,7 @@
   }
   const scale = (it, amount) => {
     const fct = it.u === 'g' ? amount / 100 : amount;
-    return { k: Math.round(it.k * fct), p: Math.round(it.p * fct), c: Math.round(it.c * fct), f: Math.round(it.f * fct) };
+    return { k: Math.round(it.k * fct), p: Math.round(it.p * fct), c: Math.round(it.c * fct), f: Math.round(it.f * fct), b: Math.round((it.b || 0) * fct * 10) / 10 };
   };
 
   function diaryCard(plan) {
@@ -479,14 +479,14 @@
       const s = f.sel, amt = s.por || (s.u === 'g' ? 100 : 1), v = scale(s, amt);
       add = `<form data-form="fdadd" class="meal"><h3>${esc(s.n)}</h3>
           <div class="row" style="margin:10px 0"><div class="inp" style="flex:1;min-width:120px"><input type="number" inputmode="decimal" name="amount" value="${amt}" min="0" step="any" required><i>${s.u === 'g' ? 'g / ml' : 'Portion'}</i></div>
-          <b id="fdPreview">${nf(v.k)} kcal · ${nf(v.p)} g P · ${nf(v.c)} g KH · ${nf(v.f)} g F</b></div>
+          <b id="fdPreview">${nf(v.k)} kcal · ${nf(v.p)} g P · ${nf(v.c)} g KH · ${nf(v.f)} g F · ${nf(v.b, 1)} g Ballastst.</b></div>
           <div class="row"><button class="btn small">Hinzufügen</button><button type="button" class="btn ghost small" data-act="fdclear">Abbrechen</button></div></form>`;
     } else if (f.manual) {
       add = `<form data-form="fdmanual" class="meal" style="display:grid;gap:10px"><h3>Eigenes Lebensmittel</h3>
           <input type="text" name="n" placeholder="Name" required maxlength="60">
           <div class="grid2">${num('k', 'kcal / 100 g', '', '', 'min="0" max="950" required')}${num('p', 'Protein / 100 g', '', 'g', 'min="0" max="100" step="0.1"')}</div>
           <div class="grid2">${num('c', 'Kohlenhydrate / 100 g', '', 'g', 'min="0" max="100" step="0.1"')}${num('f', 'Fett / 100 g', '', 'g', 'min="0" max="100" step="0.1"')}</div>
-          ${num('amount', 'Gegessene Menge', '', 'g', 'min="1" required')}
+          <div class="grid2">${num('b', 'Ballaststoffe / 100 g', '', 'g', 'min="0" max="100" step="0.1"')}${num('amount', 'Gegessene Menge', '', 'g', 'min="1" required')}</div>
           <div class="row"><button class="btn small">Hinzufügen</button><button type="button" class="btn ghost small" data-act="fdclear">Abbrechen</button></div></form>`;
     } else {
       add = `<div class="row"><input type="search" id="fdSearch" value="${esc(f.q)}" placeholder="Lebensmittel suchen, z. B. Skyr" autocomplete="off" style="flex:1;min-width:160px" aria-label="Lebensmittel suchen">
@@ -497,10 +497,10 @@
     }
     return `<section class="card"><div class="row between"><h2 style="margin:0">Tagebuch heute</h2><b>${nf(t.k)} / ${nf(plan.kcal)} kcal</b></div>
         <div class="progress" style="margin:12px 0 8px"><i style="width:${Math.min(100, Math.round((t.k / plan.kcal) * 100))}%"></i></div>
-        <div class="legend" style="margin-bottom:16px"><span>${nf(t.p)} / ${nf(plan.protein)} g Protein</span><span>${nf(t.c)} g KH</span><span>${nf(t.f)} g Fett</span><span>${left >= 0 ? `noch ${nf(left)} kcal frei` : `${nf(-left)} kcal drüber`}</span></div>
+        <div class="legend" style="margin-bottom:16px"><span>${nf(t.p)} / ${nf(plan.protein)} g Protein</span><span>${nf(t.c)} g KH</span><span>${nf(t.f)} g Fett</span><span>${nf(t.b, 1)} / ${nf(plan.fiber)} g Ballaststoffe</span><span>${left >= 0 ? `noch ${nf(left)} kcal frei` : `${nf(-left)} kcal drüber`}</span></div>
         ${add}
-        ${list.length ? `<ul class="list" style="margin-top:14px">${list.map((i, ix) => `<li><span>${esc(i.n)}<small class="muted" style="display:block">${nf(i.a, i.a % 1 ? 1 : 0)} ${i.u === 'g' ? 'g' : 'Portion'}</small></span><em>${nf(i.k)} kcal · ${nf(i.p)} g P <button class="x" data-act="fddel" data-i="${ix}" aria-label="Eintrag löschen">×</button></em></li>`).join('')}</ul>` : ''}
-        ${list.length ? '<div class="row" style="margin-top:12px"><button class="btn ghost small" data-act="mealsave">Heutige Einträge als Mahlzeit speichern</button></div>' : ''}
+        ${list.length ? `<ul class="list" style="margin-top:14px">${list.map((i, ix) => `<li><label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" class="fdchk" value="${ix}" aria-label="Für Mahlzeit auswählen" style="width:18px;height:18px;flex:none"><span>${esc(i.n)}<small class="muted" style="display:block">${nf(i.a, i.a % 1 ? 1 : 0)} ${i.u === 'g' ? 'g' : 'Portion'}${i.b ? ` · ${nf(i.b, 1)} g Ballastst.` : ''}</small></span></label><em>${nf(i.k)} kcal · ${nf(i.p)} g P <button class="x" data-act="fddel" data-i="${ix}" aria-label="Eintrag löschen">×</button></em></li>`).join('')}</ul>` : ''}
+        ${list.length ? '<div class="row" style="margin-top:12px"><button class="btn ghost small" data-act="mealsave">Als Mahlzeit speichern</button><small class="muted">Einträge anhaken, die dazugehören – ohne Haken werden alle gespeichert.</small></div>' : ''}
         ${(state.meals || []).length ? `<h3 style="margin:18px 0 8px">Gespeicherte Mahlzeiten</h3><ul class="list">${state.meals.map((m, ix) => { const s = m.items.reduce((a, i) => ({ k: a.k + i.k, p: a.p + i.p }), { k: 0, p: 0 }); return `<li><span>${esc(m.n)}<small class="muted" style="display:block">${m.items.length} ${m.items.length === 1 ? 'Eintrag' : 'Einträge'} · ${nf(s.k)} kcal · ${nf(s.p)} g P</small></span><em><button class="btn small" data-act="mealadd" data-i="${ix}">Eintragen</button> <button class="x" data-act="mealdel" data-i="${ix}" aria-label="Mahlzeit löschen">×</button></em></li>`; }).join('')}</ul>` : ''}
         <p class="muted" style="margin:14px 0 0;font-size:.8rem">Eingebaute Werte sind Durchschnittswerte. Online-Suche und Barcodes kommen von Open Food Facts.</p>
       </section>`;
@@ -743,7 +743,8 @@
     }
     else if (act === 'fdclear') { ui.fd = { q: '', results: [], sel: null, manual: false, msg: '' }; render(); }
     else if (act === 'mealsave') {
-      const items = (dayOf(today).food || []).map((i) => ({ ...i }));
+      const picked = [...document.querySelectorAll('.fdchk:checked')].map((c) => Number(c.value));
+      const items = (dayOf(today).food || []).filter((_, ix) => !picked.length || picked.includes(ix)).map((i) => ({ ...i }));
       const name = (prompt('Name der Mahlzeit, z. B. „Frühstück Standard“:') || '').trim().slice(0, 40);
       if (!name || !items.length) return;
       state.meals = (state.meals || []).filter((m) => m.n !== name).concat({ n: name, items });
@@ -804,7 +805,7 @@
     }
     else if (t.name === 'amount' && ui.fd.sel && t.form && t.form.dataset.form === 'fdadd') {
       const v = scale(ui.fd.sel, Number(String(t.value).replace(',', '.')) || 0);
-      document.getElementById('fdPreview').textContent = `${nf(v.k)} kcal · ${nf(v.p)} g P · ${nf(v.c)} g KH · ${nf(v.f)} g F`;
+      document.getElementById('fdPreview').textContent = `${nf(v.k)} kcal · ${nf(v.p)} g P · ${nf(v.c)} g KH · ${nf(v.f)} g F · ${nf(v.b, 1)} g Ballastst.`;
     }
   });
   app.addEventListener('change', (ev) => {
@@ -840,7 +841,7 @@
     else if (kind === 'fdadd' || kind === 'fdmanual') {
       const fd = new FormData(form), amount = n(fd.get('amount'));
       if (!(amount > 0)) return toast('Bitte gib eine Menge an.');
-      const it = kind === 'fdadd' ? ui.fd.sel : { n: String(fd.get('n')).trim(), k: n(fd.get('k')), p: n(fd.get('p')) || 0, c: n(fd.get('c')) || 0, f: n(fd.get('f')) || 0, u: 'g' };
+      const it = kind === 'fdadd' ? ui.fd.sel : { n: String(fd.get('n')).trim(), k: n(fd.get('k')), p: n(fd.get('p')) || 0, c: n(fd.get('c')) || 0, f: n(fd.get('f')) || 0, b: n(fd.get('b')) || 0, u: 'g' };
       if (!it || !it.n || !(it.k >= 0)) return toast('Bitte Name und Kalorien angeben.');
       const d = touch(FP.today());
       d.food = (d.food || []).concat(Object.assign({ n: it.n, a: amount, u: it.u }, scale(it, amount)));

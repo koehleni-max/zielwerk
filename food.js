@@ -91,6 +91,16 @@
     return best;
   }
 
+  /* Ballaststoffe in g je 100 g (Durchschnittswerte); nicht gelistet = 0 */
+  const FIB = {
+    'Haferflocken': 10, 'Reis (gekocht)': 0.4, 'Reis (roh)': 1.4, 'Nudeln (gekocht)': 1.8, 'Nudeln (roh)': 3, 'Kartoffeln (gekocht)': 1.8, 'Süßkartoffel': 3,
+    'Couscous (gekocht)': 1.4, 'Quinoa (gekocht)': 2.8, 'Vollkornbrot': 7, 'Toastbrot': 3, 'Brötchen': 3, 'Wrap / Tortilla': 3, 'Müsli': 8, 'Cornflakes': 3, 'Reiswaffel': 3,
+    'Erdnussbutter': 7, 'Mandeln': 11, 'Walnüsse': 6, 'Banane': 2, 'Apfel': 2.2, 'Orange': 2, 'Erdbeeren': 2, 'Blaubeeren': 2.4, 'Weintrauben': 1, 'Avocado': 6.5,
+    'Brokkoli': 3, 'Tomate': 1.2, 'Gurke': 0.5, 'Paprika': 2, 'Karotte': 3, 'Spinat': 2.2, 'Blattsalat': 1.5, 'Linsen (gekocht)': 8, 'Kidneybohnen (Dose)': 6.5,
+    'Kichererbsen (Dose)': 6, 'Tofu': 1, 'Proteinriegel': 8, 'Marmelade': 1, 'Nuss-Nougat-Creme': 3, 'Vollmilchschokolade': 2, 'Chips': 4.5, 'Kekse (Butterkeks)': 2.5,
+    'Tiefkühlpizza Salami': 2, 'Pommes frites': 3.5, 'Mehl': 3, 'Orangensaft': 0.2,
+  };
+
   /* Grundnahrungsmittel: Name | kcal | Protein | Kohlenhydrate | Fett je 100 g | übliche Portion in g */
   const DB = `Haferflocken|370|13|59|7|50
 Reis (gekocht)|130|2.7|28|0.3|180
@@ -176,8 +186,8 @@ Apfelschorle|24|0|6|0|330
 Bier|42|0.5|3|0|500
 Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
     const [n, k, p, c, f, por] = l.split('|');
-    return { n, k: +k, p: +p, c: +c, f: +f, por: +por, u: 'g' };
-  }).concat(ITEMS.map((i) => ({ n: `${i.n} (${i.src})`, k: i.k, p: i.p, c: i.c, f: i.f, por: 1, u: 'Portion' })));
+    return { n, k: +k, p: +p, c: +c, f: +f, b: FIB[n] || 0, por: +por, u: 'g' };
+  }).concat(ITEMS.map((i) => ({ n: `${i.n} (${i.src})`, k: i.k, p: i.p, c: i.c, f: i.f, b: i.t === 'main' ? 3 : 0, por: 1, u: 'Portion' }))); // Fast Food: Ballaststoffe grob geschätzt
 
   const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   function search(q) {
@@ -194,7 +204,7 @@ Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
     if (!pr.product_name || k == null) return null;
     const r = (v) => Math.round((Number(v) || 0) * 10) / 10;
     const brand = String(Array.isArray(pr.brands) ? pr.brands[0] || '' : pr.brands || '').split(',')[0].replace(/^[a-z]{2}:/, '').trim();
-    return { n: pr.product_name + (brand ? ` · ${brand}` : ''), k: Math.round(k), p: r(nu.proteins_100g), c: r(nu.carbohydrates_100g), f: r(nu.fat_100g), por: 100, u: 'g' };
+    return { n: pr.product_name + (brand ? ` · ${brand}` : ''), k: Math.round(k), p: r(nu.proteins_100g), c: r(nu.carbohydrates_100g), f: r(nu.fat_100g), b: r(nu.fiber_100g), por: 100, u: 'g' };
   }
   async function searchOnline(q, store) {
     const run = async (query) => {
