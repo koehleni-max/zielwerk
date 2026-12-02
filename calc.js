@@ -199,6 +199,10 @@
         : mo < 12 ? [1200, 1500, '200–250 ml', 'Normale Kost in kleinen Portionen', 5] : null;
       kcal = ph ? (ph[0] + ph[1]) / 2 : Math.max(1200, kcal);
       bar = { months: mo, range: ph ? [ph[0], ph[1]] : null, portion: ph ? ph[2] : '250–300 ml', phase: ph ? ph[3] : 'Langzeitphase: normale Kost, kleine Portionen', meals: ph ? ph[4] : 4 };
+      // eigene Vorgaben vom Behandlungsteam gehen vor
+      if (p.barKcal > 0) { kcal = roundTo(p.barKcal, 10); bar.range = null; bar.own = true; }
+      if (p.barPortion > 0) { bar.portion = `${nf(p.barPortion)} ml`; bar.own = true; }
+      if (p.barMeals > 0) { bar.meals = Math.round(p.barMeals); bar.own = true; }
       if (ph && status !== 'done') {
         if (p.goal === 'fat') {
           status = 'ok';
@@ -215,7 +219,8 @@
     let fat = Math.round(Math.max(refW * 0.9, (kcal * 0.2) / 9));
     let carbs = Math.max(50, Math.round((kcal - protein * 4 - fat * 9) / 4));
     if (bar) {
-      protein = clamp(Math.round(1.2 * 25 * Math.pow(p.height / 100, 2)), 60, 110);
+      protein = p.barProtein > 0 ? Math.round(p.barProtein) : clamp(Math.round(1.2 * 25 * Math.pow(p.height / 100, 2)), 60, 110);
+      if (p.barProtein > 0) bar.own = true;
       fat = Math.round((kcal * 0.3) / 9);
       carbs = Math.max(30, Math.round((kcal - protein * 4 - fat * 9) / 4));
     }

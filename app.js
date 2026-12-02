@@ -15,10 +15,10 @@
   const COND = [['knee', 'Knie'], ['back', 'Rücken'], ['shoulder', 'Schulter'], ['bp', 'Bluthochdruck / Herz'], ['diabetes', 'Diabetes'], ['pregnant', 'Schwangerschaft']];
   const DIET = { normal: 'Normal', mixed: 'Gemischt', fastfood: 'Nur Fast Food' };
   const STATUS = { ok: ['Realistisch', 'ok'], ambitious: ['Ambitioniert', 'warn'], unrealistic: ['Zeitraum zu knapp', 'bad'], done: ['Ziel erreicht', 'ok'] };
-  const NUM = ['age', 'height', 'weight', 'days', 'minutes', 'weeks', 'targetWeight', 'liftNow', 'liftTarget', 'runDist', 'barMonths'];
+  const NUM = ['age', 'height', 'weight', 'days', 'minutes', 'weeks', 'targetWeight', 'liftNow', 'liftTarget', 'runDist', 'barMonths', 'barKcal', 'barProtein', 'barPortion', 'barMeals'];
   const MULTI = ['cond', 'gear', 'goals'];
   const goalNames = (p) => FP.goalsOf(p).map((g) => GOALS[g]).join(' + ');
-  const DEFAULTS = { goals: null, sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', cond: [], healthNote: '', fast: 'off', fastStart: '12:00' };
+  const DEFAULTS = { goals: null, sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', barKcal: '', barProtein: '', barPortion: '', barMeals: '', cond: [], healthNote: '', fast: 'off', fastStart: '12:00' };
   const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const QUOTES = ['Du musst nicht perfekt sein – nur heute wieder auftauchen.', 'Eine Einheit ändert wenig. Hundert ändern alles.', 'Motivation bringt dich los, Gewohnheit bringt dich an.', 'Ein schlechtes Training schlägt kein Training.', 'Dein zukünftiges Ich bedankt sich für heute.', 'Kleine Schritte zählen – solange du sie gehst.', 'Fortschritt ist leise. Bleib dran, bis er laut wird.', 'Heute zählt nur, was du heute tust.', 'Nicht die Waage entscheidet, sondern die Summe deiner Tage.', 'Müde ist kein Grund, nur ein Gefühl.'];
 
@@ -163,7 +163,10 @@
           ['aktiv', 'Aktiv', 'stehender Beruf'], ['sehr', 'Sehr aktiv', 'körperliche Arbeit']], d.activity, 'big')}</div>`;
     } else if (s === 1) {
       body = `<div><span class="label">Hattest du eine Magen-OP? (Schlauchmagen, Bypass …)</span>${seg('bariatric', [['no', 'Nein'], ['yes', 'Ja']], d.bariatric)}</div>
-        ${d.bariatric === 'yes' ? num('barMonths', 'Wie lange ist die OP her?', d.barMonths, 'Monate', 'min="0" max="600" step="1"') : ''}
+        ${d.bariatric === 'yes' ? num('barMonths', 'Wie lange ist die OP her?', d.barMonths, 'Monate', 'min="0" max="600" step="1"') + `
+          <div><span class="label">Vorgaben von deinem Behandlungsteam (optional)</span><small class="muted" style="display:block;margin-bottom:10px">Leer lassen = übliche Richtwerte für deine Phase. Trag hier ein, was dein Adipositas-Zentrum dir vorgibt.</small>
+          <div class="grid2">${num('barKcal', 'Kalorien pro Tag', d.barKcal, 'kcal', 'min="300" max="5000" step="10"')}${num('barProtein', 'Protein pro Tag', d.barProtein, 'g', 'min="20" max="300" step="1"')}</div>
+          <div class="grid2" style="margin-top:14px">${num('barPortion', 'Portionsgröße', d.barPortion, 'ml', 'min="30" max="1000" step="10"')}${num('barMeals', 'Mahlzeiten pro Tag', d.barMeals, '', 'min="1" max="10" step="1"')}</div></div>` : ''}
         <div><span class="label">Beschwerden oder Einschränkungen (optional)</span>${seg('cond', COND, d.cond, '', 'checkbox')}</div>
         <label class="field"><span>Sonstiges (optional)</span><input type="text" name="healthNote" maxlength="140" value="${esc(d.healthNote)}" placeholder="z. B. Handgelenk, Asthma, Bandscheibe"></label>
         <div class="note"><p>Der Plan tauscht belastende Übungen aus und passt Kalorien und Hinweise an. Er ersetzt keine ärztliche Freigabe – bei Erkrankungen bitte vorher abklären.</p></div>`;
