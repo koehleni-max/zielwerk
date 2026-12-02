@@ -631,9 +631,16 @@
           <div class="grid2">${cf('kcal', 'Kalorien pro Tag', 'kcal', a.kcal, 'min="800" max="8000" step="10"')}${cf('protein', 'Protein', 'g', a.protein, 'min="20" max="500" step="1"')}</div>
           <div class="grid2">${cf('carbs', 'Kohlenhydrate', 'g', a.carbs, 'min="0" max="1000" step="1"')}${cf('fat', 'Fett', 'g', a.fat, 'min="10" max="400" step="1"')}</div>
           <div class="grid2">${cf('water', 'Wasser pro Tag', 'l', String(a.water), 'min="0.5" max="8" step="0.1"')}${cf('glass', 'Glasgröße', 'ml', 250, 'min="100" max="1000" step="10"')}</div>
+          <div class="grid2">${cf('pace', 'Abnehmtempo', 'kg / Woche', plan.rateSigned < 0 ? nf(-plan.rateSigned, 2) : 'automatisch', 'min="0.1" max="2" step="0.05"')}${cf('act', 'Aktivitätsfaktor', '×', String(plan.actAuto).replace('.', ','), 'min="1" max="2.5" step="0.05"')}</div>
+          <small class="muted">Aktivitätsfaktor: 1,2 = sitzend · 1,35 = leicht aktiv · 1,5 = aktiv · 1,7 = sehr aktiv. Er wird mit dem Grundumsatz multipliziert, das Training kommt obendrauf. Das Abnehmtempo wirkt nur bei einem Abnehmziel; eigene Kalorien gehen vor.</small>
           <small class="muted">Verbrauch laut Rechnung: ca. ${nf(plan.tdee)} kcal am Tag (Grundumsatz ${nf(plan.bmr)}). Kohlenhydrate leer lassen = Rest der Kalorien.</small>
           <div class="row"><button class="btn">Speichern</button><button type="button" class="btn ghost" data-act="customreset">Alles auf berechnet</button></div>
         </form></section>
+      <section class="card"><h2>Als App installieren</h2>
+        ${window.matchMedia('(display-mode: standalone)').matches ? '<p class="muted" style="margin:0">Zielwerk läuft gerade als installierte App.</p>'
+          : `<p class="muted" style="margin:0 0 12px">Zielwerk lässt sich wie eine App auf dem Startbildschirm ablegen – mit eigenem Symbol, ohne Browserleiste.</p>
+          ${ui.installEvt ? '<button class="btn" data-act="install">App installieren</button>' : '<p style="margin:0"><b>Android (Chrome):</b> Menü ⋮ oben rechts → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br><b>iPhone (Safari):</b> Teilen-Symbol → „Zum Home-Bildschirm“.</p>'}`}
+      </section>
       <section class="card"><h2>Konto</h2>
         ${store.cloud ? `<p>Angemeldet als <b>${esc(store.user().email)}</b>. Dein Plan wird in deinem Konto gespeichert und ist auf jedem Gerät verfügbar.</p><button class="btn ghost" data-act="logout">Abmelden</button>`
           : '<p class="muted" style="margin:0">Lokal-Modus: Dein Plan liegt nur in diesem Browser.</p>'}
@@ -882,6 +889,7 @@
       ui.fd.sel = r; render();
     }
     else if (act === 'fdclear') { ui.fd = { q: '', results: [], sel: null, manual: false, msg: '' }; render(); }
+    else if (act === 'install') { const ev = ui.installEvt; if (ev) { ui.installEvt = null; ev.prompt(); render(); } }
     else if (act === 'wksec') { ui.wk.sec = el.dataset.s; render(); }
     else if (act === 'wkcat') { ui.wk.cat = el.dataset.c; ui.wk.q = ''; ui.wk.open = ''; render(); }
     else if (act === 'wkex') {
@@ -1001,7 +1009,7 @@
     }
     else if (kind === 'custom') {
       const fd = new FormData(form), c = {};
-      ['kcal', 'protein', 'carbs', 'fat', 'water', 'glass'].forEach((k) => { const x = n(fd.get('c_' + k)); if (x > 0) c[k] = x; });
+      ['kcal', 'protein', 'carbs', 'fat', 'water', 'glass', 'pace', 'act'].forEach((k) => { const x = n(fd.get('c_' + k)); if (x > 0) c[k] = x; });
       state.profile.custom = c; ui.ffKey = '';
       await persist(); render(); toast(Object.keys(c).length ? 'Eigene Werte gespeichert.' : 'Es gelten die berechneten Werte.');
     }
@@ -1060,6 +1068,8 @@
     const box = document.getElementById('fastBox');
     if (box && state.profile) box.innerHTML = fastBox(state.profile);
   }, 30000);
+
+  window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); ui.installEvt = ev; if (state.profile && ui.tab === 'me') render(); });
 
   async function loadData() {
     const d = (await store.load()) || {};

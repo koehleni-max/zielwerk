@@ -85,11 +85,13 @@
     const mMode = p.goal !== 'muscle' ? '' : !(p.targetWeight > 0) || Math.abs(p.targetWeight - p.weight) < 0.5 ? 'hold' : p.targetWeight < p.weight ? 'cut' : 'bulk';
     const gentle = mMode === 'cut' || (p.goal === 'fat' && gs.includes('muscle'));
     const trainKcal = (p.days * (met - 1) * weight * (p.minutes / 60)) / 7;
-    const tdee = bmr * ACT[p.activity] + trainKcal + (o.tdeeCorr || 0);
+    const cu = p.custom || {};
+    const actF = cu.act >= 1 && cu.act <= 2.5 ? Number(cu.act) : ACT[p.activity]; // eigener Aktivitätsfaktor geht vor
+    const tdee = bmr * actF + trainKcal + (o.tdeeCorr || 0);
     // Untergrenze: nie unter ca. 80 % des Grundumsatzes – bei hohem Gewicht liegt sie dadurch deutlich höher
     const floor = Math.max(p.sex === 'm' ? 1500 : 1200, roundTo(bmr * 0.8, 10));
 
-    let kcal = tdee, status = 'ok', verdict = '', rate = 0, rateSigned = 0;
+    let kcal = tdee, status = 'ok', verdict = '', rate = 0, rateSigned = 0, ownPace = false;
     let reachable, weeksNeeded = Math.ceil(weeks), value;
     const now = o.metricNow;
 
@@ -114,6 +116,22 @@
         if (status === 'ok') verdict = `Passt: ${nf(rate, 2)} kg pro Woche sind gut machbar, ohne dass Kraft und Muskeln leiden.`;
         else if (status === 'ambitious') verdict = `Machbar, aber fordernd: ${nf(rate, 2)} kg pro Woche liegen am oberen Rand dessen, was ohne Muskelverlust sinnvoll ist.`;
         else verdict = `In ${wkTxt} sind gesund etwa ${nf(reachable, 1)} kg erreichbar (max. ${nf(rate, 2)} kg pro Woche). Für ${nf(p.targetWeight, 1)} kg brauchst du rund ${nf(weeksNeeded)} Wochen. Der Plan fährt das maximal sichere Tempo.`;
+        // eigenes Abnehmtempo: ersetzt die berechnete Rate, nur die absolute Untergrenze bleibt
+        if (cu.pace > 0) {
+          const minK = p.sex === 'm' ? 1500 : 1200;
+          const want = Math.min(Number(cu.pace), 2);
+          rate = Math.min(want, (Math.max(0, tdee - minK) * 7) / 7700);
+          kcal = tdee - (rate * 7700) / 7;
+          reachable = Math.max(p.targetWeight, weight - rate * weeks);
+          weeksNeeded = rate > 0 ? Math.ceil(diff / rate) : 999;
+          rateSigned = -rate;
+          const r0 = rate, tw = p.targetWeight;
+          value = (w) => Math.max(tw, weight - r0 * w);
+          status = rate > hardMax + 0.01 ? 'ambitious' : weeksNeeded > Math.ceil(weeks) ? 'unrealistic' : 'ok';
+          verdict = `Eigenes Tempo: ${nf(rate, 2)} kg pro Woche${rate < want - 0.01 ? ` (mehr geht nicht, ohne unter ${nf(minK)} kcal zu fallen)` : ''}. Damit erreichst du ${nf(tw, 1)} kg in rund ${nf(weeksNeeded)} Wochen.` +
+            (rate > hardMax + 0.01 ? ` Das ist schneller als die empfohlene Obergrenze von ${nf(hardMax, 2)} kg pro Woche – das Risiko für Muskelverlust, Müdigkeit und Heißhunger steigt.` : '');
+          ownPace = true;
+        }
       }
     } else if (mMode === 'hold') {
       reachable = weight; value = () => p.weight;
@@ -183,7 +201,7 @@
     }
 
     if (gentle && status !== 'done') verdict += ' Weil du dabei Muskeln aufbauen willst, bleibt das Defizit moderat: viel Protein, schwer trainieren, nicht hungern.';
-    kcal = Math.max(floor, roundTo(kcal, 10));
+    kcal = Math.max(ownPace ? (p.sex === 'm' ? 1500 : 1200) : floor, roundTo(kcal, 10));
     if (has(p, 'pregnant') && kcal < tdee) {
       kcal = roundTo(tdee, 10);
       verdict += ' In der Schwangerschaft rechnet der Plan ohne Kaloriendefizit.';
@@ -493,7 +511,7 @@
     if (!own('kcal') && own('carbs')) v.kcal = roundTo(v.protein * 4 + v.carbs * 4 + v.fat * 9, 10);
     const customized = ['kcal', 'protein', 'fat', 'carbs', 'water'].filter(own);
     return {
-      ...main, ...v, auto, customized, fiber: src.bar ? Math.min(fiber, 25) : fiber, tdee: src.tdee, bmr: src.bmr, bar: src.bar,
+      ...main, ...v, auto, customized, actAuto: ACT[p.activity], fiber: src.bar ? Math.min(fiber, 25) : fiber, tdee: src.tdee, bmr: src.bmr, bar: src.bar,
       parts: parts.map((x) => ({ g: x.g, pg: x.pg, status: x.plan.status, verdict: x.plan.verdict, weekTarget: x.plan.weekTarget })),
       training: buildTraining(p, endu ? endu.plan.metricNow : 0),
     };
