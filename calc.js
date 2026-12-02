@@ -1,0 +1,407 @@
+/* Rechenlogik: Energiebedarf, Machbarkeit, Meilensteine, Trainingsplan */
+(function () {
+  const FP = (window.FP = window.FP || {});
+
+  const ACT = { sitzend: 1.2, leicht: 1.35, aktiv: 1.5, sehr: 1.7 };
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const roundTo = (v, s) => Math.round(v / s) * s;
+  const nf = (v, d = 0) =>
+    Number(v).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  FP.nf = nf;
+
+  FP.LIFTS = {
+    bench: { name: 'Bankdrücken', unit: 'kg' },
+    squat: { name: 'Kniebeuge', unit: 'kg' },
+    dead: { name: 'Kreuzheben', unit: 'kg' },
+    ohp: { name: 'Schulterdrücken', unit: 'kg' },
+    pushups: { name: 'Liegestütze (max. Wdh.)', unit: 'Wdh.', reps: true },
+    pullups: { name: 'Klimmzüge (max. Wdh.)', unit: 'Wdh.', reps: true },
+  };
+
+  /* ---------- Zeit-Helfer (Minuten als Dezimalzahl <-> mm:ss) ---------- */
+  FP.fmtTime = function (min) {
+    let s = Math.round(min * 60);
+    const h = Math.floor(s / 3600);
+    s -= h * 3600;
+    const m = Math.floor(s / 60);
+    const sec = String(s - m * 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  };
+  FP.parseTime = function (str) {
+    const parts = String(str || '').trim().replace(',', '.').split(':').map(Number);
+    if (!parts.length || parts.some((x) => !isFinite(x) || x < 0)) return NaN;
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return parts[0] + parts[1] / 60;
+    if (parts.length === 3) return parts[0] * 60 + parts[1] + parts[2] / 60;
+    return NaN;
+  };
+
+  /* ---------- Beschreibung der Zielgröße ---------- */
+  FP.metric = function (p) {
+    if (p.goal === 'strength') {
+      const l = FP.LIFTS[p.lift] || FP.LIFTS.bench;
+      return {
+        label: l.name, unit: l.unit, lowerBetter: false, time: false,
+        fmt: (v) => `${nf(v, l.reps ? 0 : 1)} ${l.unit}`,
+      };
+    }
+    if (p.goal === 'endurance') {
+      return {
+        label: `${nf(p.runDist, p.runDist % 1 ? 1 : 0)} km Laufzeit`, unit: 'min', lowerBetter: true, time: true,
+        fmt: (v) => FP.fmtTime(v),
+      };
+    }
+    return {
+      label: 'Gewicht', unit: 'kg', lowerBetter: p.goal === 'fat', time: false,
+      fmt: (v) => `${nf(v, 1)} kg`,
+    };
+  };
+
+  FP.startMetric = (p) =>
+    p.goal === 'strength' ? p.liftNow : p.goal === 'endurance' ? p.runNow : p.weight;
+  FP.targetMetric = (p) =>
+    p.goal === 'strength' ? p.liftTarget : p.goal === 'endurance' ? p.runTarget : p.targetWeight;
+
+  /* ---------- Kernrechnung ---------- */
+  function solve(p, o) {
+    const weight = o.weight;
+    const weeks = Math.max(1, o.weeks);
+    const wkTxt = `${o.adapted ? 'den verbleibenden ' : ''}${nf(Math.ceil(weeks))} Wochen`;
+
+    const bmr = 10 * weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
+    const met = p.goal === 'endurance' ? 8.5 : 4.5;
+    const trainKcal = (p.days * (met - 1) * weight * (p.minutes / 60)) / 7;
+    const tdee = bmr * ACT[p.activity] + trainKcal + (o.tdeeCorr || 0);
+    const floor = p.sex === 'm' ? 1500 : 1200;
+
+    let kcal = tdee, status = 'ok', verdict = '', rate = 0, rateSigned = 0;
+    let reachable, weeksNeeded = Math.ceil(weeks), value;
+    const now = o.metricNow;
+
+    if (p.goal === 'fat') {
+      const diff = weight - p.targetWeight;
+      if (diff <= 0.05) {
+        status = 'done';
+        verdict = 'Zielgewicht erreicht – der Plan steht jetzt auf Erhaltung.';
+        reachable = weight; value = () => weight;
+      } else {
+        const req = diff / weeks;
+        const comfy = 0.0075 * weight;
+        const hardMax = Math.min(0.01 * weight, (Math.max(0, tdee - floor) * 7) / 7700);
+        rate = Math.min(req, hardMax);
+        status = req <= Math.min(comfy, hardMax) ? 'ok' : req <= hardMax ? 'ambitious' : 'unrealistic';
+        kcal = tdee - (rate * 7700) / 7;
+        reachable = weight - rate * weeks;
+        weeksNeeded = rate > 0 ? Math.ceil(diff / rate) : 999;
+        rateSigned = -rate;
+        value = (w) => weight - rate * w;
+        if (status === 'ok') verdict = `Passt: ${nf(rate, 2)} kg pro Woche sind gut machbar, ohne dass Kraft und Muskeln leiden.`;
+        else if (status === 'ambitious') verdict = `Machbar, aber fordernd: ${nf(rate, 2)} kg pro Woche liegen am oberen Rand dessen, was ohne Muskelverlust sinnvoll ist.`;
+        else verdict = `In ${wkTxt} sind gesund etwa ${nf(reachable, 1)} kg erreichbar (max. ${nf(rate, 2)} kg pro Woche). Für ${nf(p.targetWeight, 1)} kg brauchst du rund ${nf(weeksNeeded)} Wochen. Der Plan fährt das maximal sichere Tempo.`;
+      }
+    } else if (p.goal === 'muscle') {
+      const diff = p.targetWeight - weight;
+      if (diff <= 0.05) {
+        status = 'done';
+        verdict = 'Zielgewicht erreicht – der Plan steht jetzt auf Erhaltung.';
+        reachable = weight; value = () => weight;
+      } else {
+        const req = diff / weeks;
+        const leanPct = { a: 1.0, f: 0.5, e: 0.25 }[p.exp] * (p.sex === 'w' ? 0.6 : 1);
+        const lean = (weight * leanPct) / 100 / 4.33;
+        const max = lean * 1.6;
+        rate = Math.min(req, max);
+        status = req <= lean * 1.1 ? 'ok' : req <= max ? 'ambitious' : 'unrealistic';
+        kcal = tdee + clamp((rate * 7700) / 7, 150, 500);
+        reachable = weight + rate * weeks;
+        weeksNeeded = Math.ceil(diff / rate);
+        rateSigned = rate;
+        value = (w) => weight + rate * w;
+        if (status === 'ok') verdict = `Passt: ${nf(rate, 2)} kg pro Woche entsprechen einem sauberen Aufbau mit wenig Fettzunahme.`;
+        else if (status === 'ambitious') verdict = `Machbar, aber ein Teil der Zunahme wird Fett und Wasser sein: ${nf(rate, 2)} kg pro Woche liegen über dem reinen Muskelzuwachs für dein Trainingslevel.`;
+        else verdict = `In ${wkTxt} sind sinnvoll etwa ${nf(reachable, 1)} kg erreichbar (max. ${nf(rate, 2)} kg pro Woche). Schneller zunehmen hieße vor allem Fett. Für ${nf(p.targetWeight, 1)} kg brauchst du rund ${nf(weeksNeeded)} Wochen.`;
+      }
+    } else if (p.goal === 'strength') {
+      const m = FP.metric(p);
+      const target = p.liftTarget;
+      if (now >= target) {
+        status = 'done';
+        verdict = 'Kraftziel erreicht – stark! Setz dir im Profil ein neues Ziel.';
+        reachable = now; value = () => now;
+      } else {
+        const base = { a: 0.012, f: 0.005, e: 0.002 }[p.exp] * (FP.LIFTS[p.lift].reps ? 2 : 1);
+        const req = Math.pow(target / now, 1 / weeks) - 1;
+        const r = Math.min(req, base * 1.5);
+        status = req <= base ? 'ok' : req <= base * 1.5 ? 'ambitious' : 'unrealistic';
+        reachable = now * Math.pow(1 + r, weeks);
+        weeksNeeded = Math.ceil(Math.log(target / now) / Math.log(1 + r));
+        value = (w) => now * Math.pow(1 + r, w);
+        rate = r;
+        if (status === 'ok') verdict = `Passt: rund ${nf(r * 100, 1)} % Steigerung pro Woche sind für dein Level realistisch.`;
+        else if (status === 'ambitious') verdict = `Machbar, wenn Schlaf, Ernährung und Technik stimmen: ${nf(r * 100, 1)} % pro Woche sind sportlich.`;
+        else verdict = `In ${wkTxt} sind realistisch etwa ${m.fmt(reachable)} drin. Für ${m.fmt(target)} brauchst du rund ${nf(weeksNeeded)} Wochen.`;
+      }
+      kcal = tdee + 100;
+    } else {
+      const target = p.runTarget;
+      if (now <= target) {
+        status = 'done';
+        verdict = 'Zielzeit erreicht – stark! Setz dir im Profil ein neues Ziel.';
+        reachable = now; value = () => now;
+      } else {
+        const base = { a: 0.01, f: 0.005, e: 0.0025 }[p.exp];
+        const req = 1 - Math.pow(target / now, 1 / weeks);
+        const r = Math.min(req, base * 1.5);
+        status = req <= base ? 'ok' : req <= base * 1.5 ? 'ambitious' : 'unrealistic';
+        reachable = now * Math.pow(1 - r, weeks);
+        weeksNeeded = Math.ceil(Math.log(target / now) / Math.log(1 - r));
+        value = (w) => now * Math.pow(1 - r, w);
+        rate = r;
+        if (status === 'ok') verdict = `Passt: rund ${nf(r * 100, 1)} % schneller pro Woche sind für dein Level realistisch.`;
+        else if (status === 'ambitious') verdict = `Machbar, aber fordernd: ${nf(r * 100, 1)} % pro Woche verlangen konsequentes Training und gute Erholung.`;
+        else verdict = `In ${wkTxt} ist realistisch etwa ${FP.fmtTime(reachable)} drin. Für ${FP.fmtTime(target)} brauchst du rund ${nf(weeksNeeded)} Wochen.`;
+      }
+    }
+
+    kcal = Math.max(floor, roundTo(kcal, 10));
+
+    // Makros
+    const bmi = weight / Math.pow(p.height / 100, 2);
+    const refW = bmi > 30 ? 27 * Math.pow(p.height / 100, 2) : weight;
+    const pPerKg = { fat: 2.0, muscle: 2.0, strength: 1.8, endurance: 1.6 }[p.goal];
+    const protein = Math.round(refW * pPerKg);
+    const fat = Math.round(Math.max(refW * 0.9, (kcal * 0.2) / 9));
+    const carbs = Math.max(50, Math.round((kcal - protein * 4 - fat * 9) / 4));
+
+    return {
+      bmr: Math.round(bmr), tdee: Math.round(tdee), kcal, protein, fat, carbs,
+      water: Math.round((weight * 35) / 100) / 10,
+      status, verdict, rate, rateSigned, reachable, weeksNeeded, value, weeks, weight, metricNow: now, bmi,
+    };
+  }
+
+  /* ---------- Übungen ---------- */
+  const EX = {
+    squat: { gym: 'Kniebeuge (Langhantel)', home: 'Goblet Squat', bw: 'Kniebeuge (langsam, 3 s runter)', c: 1 },
+    hinge: { gym: 'Kreuzheben', home: 'Rumänisches Kreuzheben (Kurzhanteln)', bw: 'Einbeiniges Hüftheben', c: 1 },
+    hpush: { gym: 'Bankdrücken', home: 'Kurzhantel-Bankdrücken / Floor Press', bw: 'Liegestütze', c: 1 },
+    ipush: { gym: 'Schrägbankdrücken (Kurzhanteln)', home: 'Schrägbankdrücken / Floor Press eng', bw: 'Liegestütze, Füße erhöht', c: 1 },
+    vpush: { gym: 'Schulterdrücken', home: 'Schulterdrücken (Kurzhanteln)', bw: 'Pike Push-ups', c: 1 },
+    hpull: { gym: 'Langhantelrudern', home: 'Einarmiges Kurzhantelrudern', bw: 'Inverted Rows (Tisch / Stange)', c: 1 },
+    vpull: { gym: 'Latzug oder Klimmzüge', home: 'Klimmzüge oder Kurzhantel-Überzüge', bw: 'Klimmzüge (oder Negative)', c: 1 },
+    lunge: { gym: 'Bulgarian Split Squat', home: 'Ausfallschritte (Kurzhanteln)', bw: 'Ausfallschritte', c: 1 },
+    legpress: { gym: 'Beinpresse', home: 'Step-ups (Kurzhanteln)', bw: 'Step-ups auf Stuhl' },
+    hamcurl: { gym: 'Beinbeuger (Maschine)', home: 'Hip Thrust (Kurzhantel)', bw: 'Glute Bridge / Nordic Curl' },
+    lateral: { gym: 'Seitheben', home: 'Seitheben (Kurzhanteln)', bw: 'Y-Raises in Bauchlage' },
+    biceps: { gym: 'Bizepscurls (SZ-Stange)', home: 'Bizepscurls (Kurzhanteln)', bw: 'Chin-ups eng / Handtuch-Curls' },
+    triceps: { gym: 'Trizepsdrücken am Kabel', home: 'Trizeps-Überkopfstrecken', bw: 'Enge Liegestütze / Stuhl-Dips' },
+    chestfly: { gym: 'Butterfly / Kabel-Flys', home: 'Kurzhantel-Flys', bw: 'Breite Liegestütze' },
+    facepull: { gym: 'Face Pulls', home: 'Reverse Flys (Kurzhanteln)', bw: 'Reverse Snow Angels' },
+    calves: { gym: 'Wadenheben', home: 'Wadenheben einbeinig', bw: 'Wadenheben einbeinig' },
+    core: { gym: 'Hängendes Beinheben / Cable Crunch', home: 'Plank + Beinheben', bw: 'Plank + Beinheben' },
+  };
+
+  const TPL = {
+    fullA: ['Ganzkörper A', ['squat', 'hpush', 'hpull', 'hamcurl', 'vpush', 'core', 'biceps', 'triceps']],
+    fullB: ['Ganzkörper B', ['hinge', 'vpush', 'vpull', 'lunge', 'ipush', 'core', 'lateral', 'facepull']],
+    fullC: ['Ganzkörper C', ['legpress', 'hpush', 'vpull', 'hamcurl', 'lateral', 'core', 'triceps', 'biceps']],
+    upA: ['Oberkörper A', ['hpush', 'hpull', 'vpush', 'vpull', 'lateral', 'triceps', 'biceps', 'facepull']],
+    upB: ['Oberkörper B', ['vpush', 'vpull', 'ipush', 'hpull', 'facepull', 'biceps', 'triceps', 'lateral']],
+    loA: ['Unterkörper A', ['squat', 'hinge', 'lunge', 'hamcurl', 'calves', 'core', 'legpress']],
+    loB: ['Unterkörper B', ['hinge', 'legpress', 'lunge', 'hamcurl', 'calves', 'core', 'squat']],
+    push: ['Push (Brust, Schulter, Trizeps)', ['hpush', 'vpush', 'ipush', 'lateral', 'triceps', 'chestfly']],
+    pull: ['Pull (Rücken, Bizeps)', ['vpull', 'hpull', 'facepull', 'biceps', 'hinge', 'core']],
+    legs: ['Beine', ['squat', 'hinge', 'lunge', 'hamcurl', 'calves', 'core', 'legpress']],
+  };
+
+  const SPLITS = {
+    2: ['Ganzkörper 2×', ['fullA', 'fullB']],
+    3: ['Ganzkörper 3×', ['fullA', 'fullB', 'fullC']],
+    4: ['Oberkörper / Unterkörper', ['upA', 'loA', 'upB', 'loB']],
+    5: ['Push / Pull / Beine + Ober / Unter', ['push', 'pull', 'legs', 'upB', 'loB']],
+    6: ['Push / Pull / Beine 2×', ['push', 'pull', 'legs', 'push', 'pull', 'legs']],
+  };
+  const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const DAYMAP = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
+
+  function scheme(p, compound, goalOverride) {
+    const g = goalOverride || p.goal, e = p.exp;
+    let s;
+    if (g === 'strength') s = compound ? [{ a: 3, f: 4, e: 5 }[e], '3–5', '3 min'] : [3, '8–10', '90 s'];
+    else if (g === 'muscle') s = compound ? [{ a: 3, f: 4, e: 4 }[e], '6–10', '2 min'] : [{ a: 3, f: 3, e: 4 }[e], '10–15', '75 s'];
+    else if (g === 'fat') s = compound ? [{ a: 3, f: 4, e: 4 }[e], '8–12', '90 s'] : [3, '12–15', '60 s'];
+    else s = [{ a: 2, f: 3, e: 3 }[e], '10–15', '60 s'];
+    if (p.equip === 'bw' && compound) s[1] = 'bis 2 Wdh. vor Schluss';
+    return { sets: s[0], reps: s[1], rest: s[2] };
+  }
+
+  function strengthDay(p, key, goalOverride) {
+    const [title, slots] = TPL[key];
+    const n = { 30: 4, 45: 5, 60: 6, 90: 8 }[p.minutes] || 6;
+    return {
+      title, type: 'kraft',
+      items: slots.slice(0, n).map((sl) => ({ name: EX[sl][p.equip], ...scheme(p, !!EX[sl].c, goalOverride) })),
+    };
+  }
+
+  function runDay(p, kind, pace) {
+    const pc = (f) => `${FP.fmtTime(pace * f)}/km`;
+    const e = p.exp;
+    if (kind === 'interval') {
+      const rep = { a: '6 × 400 m', f: '6 × 800 m', e: '5 × 1000 m' }[e];
+      return { title: 'Intervalle', type: 'lauf', items: [
+        { name: '10 min locker einlaufen', detail: pc(1.3) },
+        { name: rep, detail: `@ ${pc(0.95)} · 2 min Trabpause` },
+        { name: '10 min auslaufen', detail: 'ganz locker' },
+      ] };
+    }
+    if (kind === 'tempo') {
+      return { title: 'Tempolauf', type: 'lauf', items: [
+        { name: '10 min einlaufen', detail: pc(1.3) },
+        { name: `${{ a: 15, f: 20, e: 30 }[e]} min zügig`, detail: `@ ${pc(1.06)} – „angenehm hart“` },
+        { name: '5–10 min auslaufen', detail: 'ganz locker' },
+      ] };
+    }
+    if (kind === 'long') {
+      const dur = Math.min(roundTo(p.minutes * 1.4, 5), 150);
+      return { title: 'Langer Lauf', type: 'lauf', items: [
+        { name: `${dur} min ruhig`, detail: `@ ${pc(1.3)}–${pc(1.4)} · jede 2. Woche +5 min` },
+      ] };
+    }
+    return { title: 'Lockerer Dauerlauf', type: 'lauf', items: [
+      { name: `${Math.max(20, p.minutes - 10)} min locker`, detail: `@ ${pc(1.25)}–${pc(1.35)} · du kannst dich unterhalten` },
+    ] };
+  }
+
+  function buildTraining(p, cur) {
+    const idx = DAYMAP[p.days];
+    let days, split;
+    if (p.goal === 'endurance') {
+      const pace = cur.metricNow / p.runDist;
+      const seq = {
+        2: ['interval', 'long'], 3: ['interval', 'easy', 'long'],
+        4: ['interval', 'S', 'easy', 'long'], 5: ['interval', 'S', 'easy', 'tempo', 'long'],
+        6: ['interval', 'S', 'easy', 'tempo', 'S', 'long'],
+      }[p.days];
+      let s = 0;
+      days = seq.map((k) => (k === 'S' ? strengthDay(p, s++ ? 'fullB' : 'fullA') : runDay(p, k, pace)));
+      const runs = seq.filter((k) => k !== 'S').length;
+      split = `${runs} Läufe${p.days - runs ? ` + ${p.days - runs}× Kraft` : ''}`;
+    } else {
+      const [name, keys] = SPLITS[p.days];
+      split = name;
+      days = keys.map((k) => strengthDay(p, k));
+      if (p.goal === 'fat' && p.minutes >= 45) {
+        days.forEach((d) => d.items.push({ name: 'Cardio-Finisher', detail: '10–15 min zügig gehen (Steigung), Rad oder Rudern' }));
+      }
+    }
+    days.forEach((d, i) => (d.day = WEEKDAYS[idx[i]]));
+
+    const rules = [];
+    if (p.goal === 'endurance') {
+      rules.push('80 % der Laufzeit wirklich locker – die Tempo-Angaben sind Obergrenzen, keine Mindestwerte.');
+      rules.push('Wochenumfang höchstens um 10 % steigern. Jede 4. Woche Umfang um ein Drittel kürzen.');
+      rules.push('Die Zeiten passen sich an, sobald du im Fortschritt eine neue Testzeit einträgst.');
+    } else {
+      rules.push('Doppelte Progression: Schaffst du in allen Sätzen das obere Wiederholungsende, erhöhe beim nächsten Mal das Gewicht um 2,5–5 %.');
+      rules.push('Jeder Satz endet 1–2 saubere Wiederholungen vor dem Muskelversagen.');
+      rules.push(p.exp === 'a' ? 'Erste 2 Wochen bewusst leicht starten und Technik lernen.' : 'Jede 4.–6. Woche Entlastung: gleiche Übungen, halbe Satzzahl.');
+      if (p.equip === 'bw') rules.push('Ohne Gewichte steigerst du über langsameres Tempo, Pausen am tiefsten Punkt und schwerere Varianten.');
+    }
+    if (p.goal === 'fat') rules.push('Zusätzlich täglich 8.000–10.000 Schritte – das bringt mehr als jede Extra-Cardioeinheit.');
+    rules.push('7–9 Stunden Schlaf. An freien Tagen spazieren oder mobilisieren.');
+
+    return { split, days, rules };
+  }
+
+  const PHASES = {
+    fat: [['Einstieg', 'Technik festigen, Defizit etablieren, Schritte hochfahren.'], ['Hauptphase', 'Gewichte halten oder steigern, Defizit konsequent durchziehen.'], ['Endspurt', 'Kraft erhalten, in der letzten Woche langsam Richtung Erhaltung.']],
+    muscle: [['Grundlage', 'Saubere Technik, Volumen aufbauen, Überschuss einpendeln.'], ['Aufbau', 'Jede Woche mehr Gewicht oder Wiederholungen – hier passiert der Zuwachs.'], ['Intensivierung', 'Schwerer und etwas weniger Volumen, dann eine Entlastungswoche.']],
+    strength: [['Volumen', 'Etwas höhere Wiederholungen, Technik und Muskelbasis.'], ['Kraft', 'Schwere Sätze mit 3–5 Wiederholungen, lange Pausen.'], ['Peak & Test', 'Wenig Volumen, hohe Last – in der letzten Woche Maximaltest.']],
+    endurance: [['Grundlage', 'Viel lockeres Laufen, Umfang behutsam steigern.'], ['Aufbau', 'Intervalle und Tempoläufe werden länger und schneller.'], ['Tapering & Test', 'Umfang reduzieren, frisch bleiben – am Ende der Testlauf.']],
+  };
+
+  function buildPhases(p) {
+    const w = p.weeks;
+    const a = Math.max(1, Math.round(w * 0.3));
+    const b = Math.max(a + 1, Math.round(w * 0.8));
+    return [[1, a], [a + 1, Math.min(b, w)], [b + 1, w]]
+      .map(([from, to], i) => ({ from, to, name: PHASES[p.goal][i][0], text: PHASES[p.goal][i][1] }))
+      .filter((x) => x.from <= x.to);
+  }
+
+  const dayDiff = (a, b) => (new Date(a + 'T00:00:00') - new Date(b + 'T00:00:00')) / 86400000;
+
+  /* ---------- Gesamtplan inkl. Anpassung an echten Fortschritt ---------- */
+  FP.computePlan = function (p, log) {
+    const start = solve(p, { weight: p.weight, weeks: p.weeks, metricNow: FP.startMetric(p) });
+    const milestones = [];
+    for (let w = 0; w <= p.weeks; w++) milestones.push(start.value(w));
+
+    const entries = (log || []).slice().sort((x, y) => x.date.localeCompare(y.date));
+    const last = entries[entries.length - 1];
+    let cur = start, adjust = null;
+    const byWeight = p.goal === 'fat' || p.goal === 'muscle';
+    const m = FP.metric(p);
+
+    if (last) {
+      const elapsed = Math.max(0, dayDiff(last.date, p.startDate) / 7);
+      const weightNow = last.weight || p.weight;
+      const lastMetric = entries.slice().reverse().find((e) => e.metric);
+      const metricNow = byWeight ? weightNow : lastMetric ? lastMetric.metric : FP.startMetric(p);
+      let tdeeCorr = 0;
+      if (byWeight && elapsed >= 2 && last.weight) {
+        const actual = (last.weight - p.weight) / elapsed;
+        tdeeCorr = clamp(roundTo(-(actual - start.rateSigned) * 1100, 25), -250, 250);
+      }
+      cur = solve(p, { weight: weightNow, weeks: Math.max(1, p.weeks - elapsed), tdeeCorr, metricNow, adapted: true });
+
+      const planned = start.value(Math.min(elapsed, p.weeks));
+      const ahead = m.lowerBetter ? metricNow <= planned : metricNow >= planned;
+      const gap = Math.abs(metricNow - planned);
+      const gapTxt = m.time ? FP.fmtTime(gap) + ' min' : m.fmt(gap);
+      const small = gap < Math.abs(FP.targetMetric(p) - FP.startMetric(p)) * 0.03;
+      let text;
+      if (cur.status === 'done') text = 'Ziel erreicht!';
+      else if (small) text = 'Du liegst genau im Plan.';
+      else text = ahead ? `Du liegst ${gapTxt} vor dem Plan.` : `Du liegst ${gapTxt} hinter dem Plan.`;
+      if (byWeight && tdeeCorr && cur.status !== 'done') {
+        text += ` Dein tatsächlicher Verbrauch liegt offenbar ${tdeeCorr < 0 ? 'niedriger' : 'höher'} als geschätzt – die Kalorien wurden von ${nf(start.kcal)} auf ${nf(cur.kcal)} kcal neu berechnet.`;
+      } else if (byWeight && elapsed < 2) {
+        text += ' Ab zwei Wochen Daten passt sich die Kalorienmenge automatisch an.';
+      } else if (!byWeight && cur.status !== 'done') {
+        text += ' Wochenziele und Trainingsvorgaben wurden auf deinen aktuellen Stand umgerechnet.';
+      }
+      adjust = { text, ahead: ahead || small, tdeeCorr };
+
+      const withSessions = entries.filter((e) => e.sessions != null && e.sessions !== '');
+      if (withSessions.length >= 2) {
+        const avg = withSessions.reduce((s, e) => s + Number(e.sessions), 0) / withSessions.length;
+        if (avg < p.days * 0.7) {
+          adjust.adherence = `Du schaffst im Schnitt ${nf(avg, 1)} von ${p.days} geplanten Einheiten. Stell im Profil lieber auf ${Math.max(2, Math.round(avg))} Tage um – ein Plan, den du durchziehst, schlägt jeden perfekten.`;
+        }
+      }
+    }
+
+    const daysIn = Math.max(0, dayDiff(FP.today(), p.startDate));
+    const currentWeek = clamp(Math.floor(daysIn / 7) + 1, 1, p.weeks);
+    const end = new Date(p.startDate + 'T00:00:00');
+    end.setDate(end.getDate() + p.weeks * 7);
+
+    return {
+      ...cur, start, milestones, adjust, currentWeek,
+      endDate: end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      weekTarget: start.value(currentWeek),
+      training: buildTraining(p, cur),
+      phases: buildPhases(p),
+      entries,
+    };
+  };
+
+  FP.today = function () {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 10);
+  };
+})();
