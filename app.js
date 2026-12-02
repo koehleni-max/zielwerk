@@ -335,9 +335,9 @@
   }
   function waterBox() {
     const n = dayOf(FP.today()).water || 0, goal = ui.waterGoal;
-    return `<div class="row between"><h2 style="margin:0">Wasser</h2><b>${n} / ${goal} Gläser · ${nf(n * 0.25, 2)} l</b></div>
+    return `<div class="row between"><h2 style="margin:0">Wasser</h2><b>${n} / ${goal} Gläser · ${nf(n * (ui.glass || 0.25), 2)} l</b></div>
       <div class="glasses">${Array.from({ length: Math.max(goal, n) }, (_, i) => `<button class="glass ${i < n ? 'on' : ''}" data-act="water" data-n="${i + 1}" aria-label="${i + 1} Gläser"></button>`).join('')}</div>
-      <div class="row"><button class="btn small" data-act="water" data-n="${n + 1}">+ 1 Glas</button><small>${n >= goal ? 'Tagesziel erreicht – stark.' : `Noch ${goal - n} bis zum Ziel. Ein Glas = 250 ml.`}</small></div>`;
+      <div class="row"><button class="btn small" data-act="water" data-n="${n + 1}">+ 1 Glas</button><small>${n >= goal ? 'Tagesziel erreicht – stark.' : `Noch ${goal - n} bis zum Ziel. Ein Glas = ${Math.round((ui.glass || 0.25) * 1000)} ml.`}</small></div>`;
   }
 
   function viewHome(p, plan, m) {
@@ -558,6 +558,8 @@
         <p style="margin:12px 0 14px" class="muted">Dein Verbrauch liegt bei etwa ${nf(plan.tdee)} kcal (Grundumsatz ${nf(plan.bmr)}) → ${diffTxt}.</p>
         <div class="macrobar"><i style="width:${(kp / tot) * 100}%"></i><i style="width:${(kc / tot) * 100}%"></i><i style="width:${(kf / tot) * 100}%"></i></div>
         <div class="legend"><span><i style="background:var(--accent)"></i>${nf(plan.protein)} g Protein</span><span><i style="background:#6fd3ff"></i>${nf(plan.carbs)} g Kohlenhydrate</span><span><i style="background:var(--warn)"></i>${nf(plan.fat)} g Fett</span><span>${nf(plan.water, 1)} l Wasser</span></div>
+        ${plan.customized.length ? `<div class="note" style="margin-top:14px"><p>Du nutzt eigene Werte (berechnet wären ${nf(plan.auto.kcal)} kcal, ${nf(plan.auto.protein)} g Protein).${plan.customized.includes('kcal') || plan.customized.includes('carbs') ? ` Mit ${nf(plan.kcal)} kcal ${Math.abs(plan.kcal - plan.tdee) < 50 ? 'hältst du dein Gewicht etwa' : `${plan.kcal < plan.tdee ? 'nimmst du rechnerisch etwa' : 'nimmst du rechnerisch etwa'} ${nf((Math.abs(plan.kcal - plan.tdee) * 7) / 7700, 2)} kg pro Woche ${plan.kcal < plan.tdee ? 'ab' : 'zu'}`}.` : ''}</p></div>` : ''}
+        <div class="row" style="margin-top:14px"><button class="btn ghost small" data-act="tab" data-tab="me">Kalorien &amp; Nährwerte selbst einstellen</button></div>
       </section>
       ${diaryCard(plan)}
       ${plan.adjust && plan.adjust.tdeeCorr ? adjustBox(plan) : ''}
@@ -595,7 +597,7 @@
       </section>`;
   }
 
-  function viewMe(p) {
+  function viewMe(p, plan) {
     const gear = p.equip === 'home' ? ' (' + (GEAR.filter(([k]) => (p.gear || []).includes(k)).map(([, l]) => l).join(', ') || 'ohne Geräte') + ')' : '';
     const health = [p.bariatric === 'yes' ? 'Magen-OP' : ''].concat(COND.filter(([k]) => (p.cond || []).includes(k)).map(([, l]) => l), p.healthNote || '').filter(Boolean).join(', ') || 'Keine Angaben';
     const fa = FP.fasting(p);
@@ -605,8 +607,19 @@
       ['Gesundheit', health], ['Training', `${p.days}× pro Woche, ${p.minutes} min, ${EQUIP[p.equip]}${gear}`], ['Erfahrung', EXP[p.exp]],
       ['Ernährung', DIET[p.diet] + (fa ? ` · Fasten ${fa.label} (${fa.start}–${fa.end} Uhr)` : '')],
     ];
+    const c = p.custom || {}, a = plan.auto;
+    const cf = (k, label, unit, auto, attrs) => num('c_' + k, label, c[k] > 0 ? c[k] : '', unit, `placeholder="${auto}" ${attrs}`);
     return `<section class="card"><h2>Deine Angaben</h2><ul class="list">${rows.map(([a, b]) => `<li><span>${a}</span><em>${esc(b)}</em></li>`).join('')}</ul>
         <div class="row" style="margin-top:18px"><button class="btn" data-act="edit">Angaben ändern</button><button class="btn danger" data-act="reset">Neuen Plan starten</button></div></section>
+      <section class="card"><h2>Eigene Werte</h2>
+        <p class="muted" style="margin:0 0 14px">Hier stellst du deine Tagesziele selbst ein. Leere Felder nutzen den berechneten Wert (grau angezeigt).</p>
+        <form data-form="custom" style="display:grid;gap:14px">
+          <div class="grid2">${cf('kcal', 'Kalorien pro Tag', 'kcal', a.kcal, 'min="800" max="8000" step="10"')}${cf('protein', 'Protein', 'g', a.protein, 'min="20" max="500" step="1"')}</div>
+          <div class="grid2">${cf('carbs', 'Kohlenhydrate', 'g', a.carbs, 'min="0" max="1000" step="1"')}${cf('fat', 'Fett', 'g', a.fat, 'min="10" max="400" step="1"')}</div>
+          <div class="grid2">${cf('water', 'Wasser pro Tag', 'l', String(a.water), 'min="0.5" max="8" step="0.1"')}${cf('glass', 'Glasgröße', 'ml', 250, 'min="100" max="1000" step="10"')}</div>
+          <small class="muted">Verbrauch laut Rechnung: ca. ${nf(plan.tdee)} kcal am Tag (Grundumsatz ${nf(plan.bmr)}). Kohlenhydrate leer lassen = Rest der Kalorien.</small>
+          <div class="row"><button class="btn">Speichern</button><button type="button" class="btn ghost" data-act="customreset">Alles auf berechnet</button></div>
+        </form></section>
       <section class="card"><h2>Konto</h2>
         ${store.cloud ? `<p>Angemeldet als <b>${esc(store.user().email)}</b>. Dein Plan wird in deinem Konto gespeichert und ist auf jedem Gerät verfügbar.</p><button class="btn ghost" data-act="logout">Abmelden</button>`
           : '<p class="muted" style="margin:0">Lokal-Modus: Dein Plan liegt nur in diesem Browser.</p>'}
@@ -615,7 +628,8 @@
 
   function renderMain() {
     const p = state.profile, plan = FP.computePlan(p, state.log), m = FP.metric(p);
-    ui.waterGoal = Math.max(6, Math.min(14, Math.round(plan.water / 0.25)));
+    ui.glass = ((p.custom || {}).glass > 0 ? p.custom.glass : 250) / 1000;
+    ui.waterGoal = Math.max(1, Math.min(30, Math.round(plan.water / ui.glass)));
     const sk = streak();
     if (sk > (state.best || 0)) state.best = sk;
     const view = { home: viewHome, train: viewTrain, food: viewFood, track: viewTrack, me: viewMe }[ui.tab](p, plan, m);
@@ -715,6 +729,7 @@
       ui.fd.sel = r; render();
     }
     else if (act === 'fdclear') { ui.fd = { q: '', results: [], sel: null, manual: false, msg: '' }; render(); }
+    else if (act === 'customreset') { state.profile.custom = {}; ui.ffKey = ''; await persist(); render(); toast('Es gelten wieder die berechneten Werte.'); }
     else if (act === 'fdmanualopen') { ui.fd.manual = true; render(); }
     else if (act === 'fddel') { const d = touch(today); d.food.splice(Number(el.dataset.i), 1); render(); persistSoon(); }
     else if (act === 'fdonline') {
@@ -787,6 +802,13 @@
       ui.editing = false; ui.draft = null; ui.step = 0; ui.tab = 'home'; ui.ffKey = '';
       await persist();
       render(); window.scrollTo(0, 0);
+    }
+
+    else if (kind === 'custom') {
+      const fd = new FormData(form), c = {};
+      ['kcal', 'protein', 'carbs', 'fat', 'water', 'glass'].forEach((k) => { const x = n(fd.get('c_' + k)); if (x > 0) c[k] = x; });
+      state.profile.custom = c; ui.ffKey = '';
+      await persist(); render(); toast(Object.keys(c).length ? 'Eigene Werte gespeichert.' : 'Es gelten die berechneten Werte.');
     }
 
     else if (kind === 'fdadd' || kind === 'fdmanual') {

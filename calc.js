@@ -86,7 +86,8 @@
     const gentle = mMode === 'cut' || (p.goal === 'fat' && gs.includes('muscle'));
     const trainKcal = (p.days * (met - 1) * weight * (p.minutes / 60)) / 7;
     const tdee = bmr * ACT[p.activity] + trainKcal + (o.tdeeCorr || 0);
-    const floor = p.sex === 'm' ? 1500 : 1200;
+    // Untergrenze: nie unter ca. 80 % des Grundumsatzes – bei hohem Gewicht liegt sie dadurch deutlich höher
+    const floor = Math.max(p.sex === 'm' ? 1500 : 1200, roundTo(bmr * 0.8, 10));
 
     let kcal = tdee, status = 'ok', verdict = '', rate = 0, rateSigned = 0;
     let reachable, weeksNeeded = Math.ceil(weeks), value;
@@ -101,7 +102,8 @@
       } else {
         const req = diff / weeks;
         const comfy = (gentle ? 0.005 : 0.0075) * weight;
-        const hardMax = Math.min((gentle ? 0.0075 : 0.01) * weight, (Math.max(0, tdee - floor) * 7) / 7700);
+        // Defizit höchstens 30 % des Verbrauchs und nie unter die Untergrenze
+        const hardMax = Math.min((gentle ? 0.0075 : 0.01) * weight, (Math.max(0, Math.min(tdee * 0.3, tdee - floor)) * 7) / 7700);
         rate = Math.min(req, hardMax);
         status = req <= Math.min(comfy, hardMax) ? 'ok' : req <= hardMax ? 'ambitious' : 'unrealistic';
         kcal = tdee - (rate * 7700) / 7;
@@ -474,8 +476,16 @@
     const protein = src.bar ? src.protein : Math.max(...parts.map((x) => x.plan.protein));
     const carbs = src.bar ? src.carbs : Math.max(50, Math.round((src.kcal - protein * 4 - src.fat * 9) / 4));
     const endu = parts.find((x) => x.g === 'endurance');
+    // Eigene Werte aus dem Profil überschreiben die berechneten
+    const auto = { kcal: src.kcal, protein, fat: src.fat, carbs, water: src.water };
+    const c = p.custom || {}, own = (k) => Number(c[k]) > 0;
+    const v = { ...auto };
+    ['kcal', 'protein', 'fat', 'carbs', 'water'].forEach((k) => { if (own(k)) v[k] = Number(c[k]); });
+    if (!own('carbs') && (own('kcal') || own('protein') || own('fat'))) v.carbs = Math.max(0, Math.round((v.kcal - v.protein * 4 - v.fat * 9) / 4));
+    if (!own('kcal') && own('carbs')) v.kcal = roundTo(v.protein * 4 + v.carbs * 4 + v.fat * 9, 10);
+    const customized = ['kcal', 'protein', 'fat', 'carbs', 'water'].filter(own);
     return {
-      ...main, kcal: src.kcal, protein, fat: src.fat, carbs, tdee: src.tdee, bmr: src.bmr, water: src.water, bar: src.bar,
+      ...main, ...v, auto, customized, tdee: src.tdee, bmr: src.bmr, bar: src.bar,
       parts: parts.map((x) => ({ g: x.g, pg: x.pg, status: x.plan.status, verdict: x.plan.verdict, weekTarget: x.plan.weekTarget })),
       training: buildTraining(p, endu ? endu.plan.metricNow : 0),
     };
