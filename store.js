@@ -3,7 +3,8 @@
   const FP = (window.FP = window.FP || {});
   const KEY = 'zielwerk.data.v1';
   const cfg = window.ZW_CONFIG || {};
-  const cloud = !!(cfg.supabaseUrl && cfg.supabaseKey);
+  // ?local=1 erzwingt den Lokal-Modus (zum Ausprobieren ohne Konto; ohne Zugriff auf Kontodaten)
+  const cloud = !!(cfg.supabaseUrl && cfg.supabaseKey) && !/[?&]local=1/.test(location.search);
   let client = null;
   let user = null;
 

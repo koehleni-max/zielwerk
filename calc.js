@@ -165,18 +165,46 @@
     }
 
     kcal = Math.max(floor, roundTo(kcal, 10));
+    if (has(p, 'pregnant') && kcal < tdee) {
+      kcal = roundTo(tdee, 10);
+      verdict += ' In der Schwangerschaft rechnet der Plan ohne Kaloriendefizit.';
+    }
+
+    // Magen-OP: Essmenge richtet sich nach der Phase, nicht nach der Defizit-Formel
+    let bar = null;
+    if (p.bariatric === 'yes') {
+      const mo = Number(p.barMonths) || 0;
+      const ph = mo < 1 ? [600, 800, '100–150 ml', 'Flüssig bis püriert', 6]
+        : mo < 3 ? [800, 1000, 'ca. 150 ml', 'Püriert bis weich', 6]
+        : mo < 6 ? [1000, 1200, '150–200 ml', 'Weiche bis normale Kost', 5]
+        : mo < 12 ? [1200, 1500, '200–250 ml', 'Normale Kost in kleinen Portionen', 5] : null;
+      kcal = ph ? (ph[0] + ph[1]) / 2 : Math.max(1200, kcal);
+      bar = { months: mo, range: ph ? [ph[0], ph[1]] : null, portion: ph ? ph[2] : '250–300 ml', phase: ph ? ph[3] : 'Langzeitphase: normale Kost, kleine Portionen', meals: ph ? ph[4] : 4 };
+      if (ph && status !== 'done') {
+        if (p.goal === 'fat') {
+          status = 'ok';
+          verdict = 'Nach einer Magen-OP gibt dein Behandlungsteam das Abnehmtempo vor – es liegt anfangs meist über den sonst üblichen Grenzen. Der Plan richtet Essmenge und Protein nach deiner Phase aus; die Linie im Verlauf ist nur eine grobe Orientierung.';
+        } else verdict += ' Nach der Magen-OP richtet sich die Essmenge nach deiner Phase.';
+      }
+    }
 
     // Makros
     const bmi = weight / Math.pow(p.height / 100, 2);
     const refW = bmi > 30 ? 27 * Math.pow(p.height / 100, 2) : weight;
     const pPerKg = { fat: 2.0, muscle: 2.0, strength: 1.8, endurance: 1.6 }[p.goal];
-    const protein = Math.round(refW * pPerKg);
-    const fat = Math.round(Math.max(refW * 0.9, (kcal * 0.2) / 9));
-    const carbs = Math.max(50, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    let protein = Math.round(refW * pPerKg);
+    let fat = Math.round(Math.max(refW * 0.9, (kcal * 0.2) / 9));
+    let carbs = Math.max(50, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    if (bar) {
+      protein = clamp(Math.round(1.2 * 25 * Math.pow(p.height / 100, 2)), 60, 110);
+      fat = Math.round((kcal * 0.3) / 9);
+      carbs = Math.max(30, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    }
 
     return {
+      bar,
       bmr: Math.round(bmr), tdee: Math.round(tdee), kcal, protein, fat, carbs,
-      water: Math.round((weight * 35) / 100) / 10,
+      water: bar ? 2 : Math.min(3.5, Math.round((weight * 35) / 100) / 10),
       status, verdict, rate, rateSigned, reachable, weeksNeeded, value, weeks, weight, metricNow: now, bmi,
     };
   }
@@ -201,6 +229,77 @@
     calves: { gym: 'Wadenheben', home: 'Wadenheben einbeinig', bw: 'Wadenheben einbeinig' },
     core: { gym: 'Hängendes Beinheben / Cable Crunch', home: 'Plank + Beinheben', bw: 'Plank + Beinheben' },
   };
+
+  /* Übungsvarianten je Bewegung: [Name, benötigte Geräte, belastet (knee/back/shoulder)] – erste passende gewinnt */
+  const OPT = {
+    squat: [['Kniebeuge (Langhantel)', ['bb', 'rack'], ['knee', 'back']], ['Goblet Squat (Kurzhantel)', ['db'], ['knee']], ['Goblet Squat (Kettlebell)', ['kb'], ['knee']], ['Beinpresse (schmerzfreier Bereich)', ['machine'], []], ['Kniebeuge (langsam, 3 s runter)', [], ['knee']], ['Box-Kniebeuge auf Stuhl (schmerzfrei)', [], []]],
+    hinge: [['Kreuzheben', ['bb'], ['back']], ['Rumänisches Kreuzheben (Kurzhanteln)', ['db'], ['back']], ['Kettlebell Swing', ['kb'], ['back']], ['Hip Thrust (Maschine oder Langhantel)', ['machine'], []], ['Hüftheben mit Band', ['band'], []], ['Einbeiniges Hüftheben', [], []]],
+    hpush: [['Bankdrücken', ['bb', 'bench', 'rack'], ['shoulder']], ['Kurzhantel-Bankdrücken', ['db', 'bench'], []], ['Floor Press (Kurzhanteln)', ['db'], []], ['Liegestütze mit Band', ['band'], []], ['Liegestütze', [], []]],
+    ipush: [['Schrägbankdrücken (Kurzhanteln)', ['db', 'bench'], []], ['Floor Press eng (Kurzhanteln)', ['db'], []], ['Kettlebell Floor Press', ['kb'], []], ['Liegestütze, Füße erhöht', [], ['shoulder']], ['Liegestütze eng', [], []]],
+    vpush: [['Schulterdrücken (Langhantel)', ['bb', 'rack'], ['shoulder', 'back']], ['Schulterdrücken (Kurzhanteln)', ['db'], ['shoulder']], ['Kettlebell-Drücken', ['kb'], ['shoulder']], ['Seitheben am Kabel', ['cable'], []], ['Schulterdrücken mit Band', ['band'], ['shoulder']], ['Pike Push-ups', [], ['shoulder']], ['Seitheben mit Band', ['band'], []], ['Wand-Slides / Y-Raises', [], []]],
+    hpull: [['Langhantelrudern', ['bb'], ['back']], ['Rudern am Kabel (sitzend)', ['cable'], []], ['Einarmiges Kurzhantelrudern', ['db'], []], ['Kettlebell-Rudern', ['kb'], []], ['Rudern mit Band', ['band'], []], ['Inverted Rows (Tisch / Stange)', [], []]],
+    vpull: [['Latzug', ['machine'], []], ['Klimmzüge (oder Negative)', ['bar'], []], ['Latzug mit Band', ['band'], []], ['Kurzhantel-Überzüge', ['db'], ['shoulder']], ['Handtuch-Rudern am Türrahmen', [], []]],
+    lunge: [['Bulgarian Split Squat', ['db', 'bench'], ['knee']], ['Ausfallschritte (Kurzhanteln)', ['db'], ['knee']], ['Ausfallschritte (Kettlebell)', ['kb'], ['knee']], ['Ausfallschritte', [], ['knee']], ['Glute Bridge einbeinig', [], []]],
+    legpress: [['Beinpresse', ['machine'], []], ['Step-ups (Kurzhanteln)', ['db'], ['knee']], ['Step-ups auf Stuhl', [], ['knee']], ['Wandsitzen (schmerzfreier Winkel)', [], []]],
+    hamcurl: [['Beinbeuger (Maschine)', ['machine'], []], ['Hip Thrust (Kurzhantel)', ['db'], []], ['Beinbeuger mit Band', ['band'], []], ['Glute Bridge / Nordic Curl', [], []]],
+    lateral: [['Seitheben (Kurzhanteln)', ['db'], []], ['Seitheben mit Band', ['band'], []], ['Y-Raises in Bauchlage', [], []]],
+    biceps: [['Bizepscurls (Langhantel)', ['bb'], []], ['Bizepscurls (Kurzhanteln)', ['db'], []], ['Bizepscurls mit Band', ['band'], []], ['Chin-ups eng', ['bar'], []], ['Handtuch-Curls (isometrisch)', [], []]],
+    triceps: [['Trizepsdrücken am Kabel', ['cable'], []], ['Trizeps-Überkopfstrecken (Kurzhantel)', ['db'], []], ['Trizepsdrücken mit Band', ['band'], []], ['Enge Liegestütze / Stuhl-Dips', [], []]],
+    chestfly: [['Butterfly / Kabel-Flys', ['cable'], []], ['Kurzhantel-Flys', ['db', 'bench'], []], ['Flys mit Band', ['band'], []], ['Breite Liegestütze', [], []]],
+    facepull: [['Face Pulls', ['cable'], []], ['Face Pulls mit Band', ['band'], []], ['Reverse Flys (Kurzhanteln)', ['db'], []], ['Reverse Snow Angels', [], []]],
+    calves: [['Wadenheben (Maschine)', ['machine'], []], ['Wadenheben einbeinig', [], []]],
+    core: [['Hängendes Beinheben', ['bar'], ['back', 'shoulder']], ['Plank + Beinheben', [], ['back']], ['Dead Bug + Seitstütz', [], []]],
+  };
+  const GYM = ['db', 'bb', 'rack', 'bench', 'bar', 'band', 'kb', 'machine', 'cable'];
+  const has = (p, c) => Array.isArray(p.cond) && p.cond.includes(c);
+  FP.gearOf = (p) => (p.equip === 'gym' ? GYM : p.equip === 'home' ? (Array.isArray(p.gear) ? p.gear : ['db']) : []);
+
+  function pick(p, slot) {
+    const gear = FP.gearOf(p);
+    const usable = OPT[slot].filter((o) => o[1].every((g) => gear.includes(g)));
+    const gentle = usable.find((o) => !o[2].some((c) => has(p, c)));
+    return (gentle || usable[0] || OPT[slot][OPT[slot].length - 1])[0];
+  }
+
+  /* ---------- Fasten ---------- */
+  FP.fastAllowed = (p) => p.bariatric !== 'yes' && !has(p, 'pregnant') && p.age >= 18;
+  FP.fasting = function (p) {
+    if (!p.fast || p.fast === 'off' || !FP.fastAllowed(p)) return null;
+    const eatH = Number(p.fast.split(':')[1]);
+    const [h, m] = String(p.fastStart || '12:00').split(':').map(Number);
+    const s = (h || 0) * 60 + (m || 0), e = (s + eatH * 60) % 1440;
+    const f = (x) => `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+    return { label: p.fast, eatH, startMin: s, endMin: e, start: f(s), end: f(e) };
+  };
+  FP.fastState = function (p, now) {
+    const fa = FP.fasting(p);
+    if (!fa) return null;
+    const cur = now.getHours() * 60 + now.getMinutes();
+    const since = (cur - fa.startMin + 1440) % 1440;
+    const eatLen = fa.eatH * 60, fastLen = 1440 - eatLen;
+    const eating = since < eatLen;
+    const left = eating ? eatLen - since : 1440 - since;
+    const pct = eating ? since / eatLen : (since - eatLen) / fastLen;
+    return { ...fa, eating, left, pct, leftTxt: `${Math.floor(left / 60)} h ${String(left % 60).padStart(2, '0')} min` };
+  };
+
+  /* ---------- Gesundheitshinweise ---------- */
+  function healthNotes(p, cur) {
+    const n = [];
+    if (cur.bar) {
+      n.push(['Nach Magen-OP', cur.bar.months < 2
+        ? 'In den ersten Wochen nur Gehen und leichte Bewegung. Krafttraining erst nach Freigabe deines Behandlungsteams (meist nach 6–8 Wochen), dann leicht einsteigen.'
+        : 'Krafttraining ist jetzt besonders wichtig, damit du Fett statt Muskeln verlierst. Langsam steigern und bei Schwindel sofort pausieren.']);
+    }
+    if (has(p, 'knee')) n.push(['Knie', 'Tiefe Kniebeugen, Ausfallschritte und Sprünge wurden durch kniefreundliche Übungen ersetzt. Nur im schmerzfreien Bereich arbeiten.' + (p.goal === 'endurance' ? ' Läufe kannst du 1:1 durch Rad, Crosstrainer oder Schwimmen ersetzen.' : '')]);
+    if (has(p, 'back')) n.push(['Rücken', 'Schweres Kreuzheben und vorgebeugtes Rudern wurden ersetzt. Rumpf anspannen, neutrale Wirbelsäule, kein Training in den Schmerz.']);
+    if (has(p, 'shoulder')) n.push(['Schulter', 'Überkopfdrücken und Langhantel-Bankdrücken wurden ersetzt. Ellbogen beim Drücken etwa 45° am Körper, Bewegungsumfang schmerzfrei halten.']);
+    if (has(p, 'bp')) n.push(['Bluthochdruck / Herz', 'Keine Maximalversuche und keine Pressatmung – gleichmäßig weiteratmen, mindestens 8 Wiederholungen pro Satz. Bitte Training vorab ärztlich freigeben lassen.']);
+    if (has(p, 'diabetes')) n.push(['Diabetes', 'Blutzucker vor und nach dem Training prüfen, schnelle Kohlenhydrate dabeihaben. Kaloriendefizit, Fasten und Medikamente bitte mit deiner Praxis abstimmen.']);
+    if (has(p, 'pregnant')) n.push(['Schwangerschaft', 'Der Plan rechnet ohne Kaloriendefizit. Moderat trainieren (du kannst dich noch unterhalten), keine Bauchlage und keine Übungen mit Sturzrisiko – in Absprache mit Ärztin oder Hebamme.']);
+    if (p.healthNote) n.push(['Deine Notiz', `„${p.healthNote}“ – das kann der Plan nicht automatisch berücksichtigen. Lass betroffene Übungen aus oder tausche sie im Plan-Editor.`]);
+    return n;
+  }
 
   const TPL = {
     fullA: ['Ganzkörper A', ['squat', 'hpush', 'hpull', 'hamcurl', 'vpush', 'core', 'biceps', 'triceps']],
@@ -232,6 +331,7 @@
     else if (g === 'muscle') s = compound ? [{ a: 3, f: 4, e: 4 }[e], '6–10', '2 min'] : [{ a: 3, f: 3, e: 4 }[e], '10–15', '75 s'];
     else if (g === 'fat') s = compound ? [{ a: 3, f: 4, e: 4 }[e], '8–12', '90 s'] : [3, '12–15', '60 s'];
     else s = [{ a: 2, f: 3, e: 3 }[e], '10–15', '60 s'];
+    if ((has(p, 'bp') || has(p, 'pregnant')) && s[1] === '3–5') s[1] = '8–10';
     if (p.equip === 'bw' && compound) s[1] = 'bis 2 Wdh. vor Schluss';
     return { sets: s[0], reps: s[1], rest: s[2] };
   }
@@ -241,7 +341,7 @@
     const n = { 30: 4, 45: 5, 60: 6, 90: 8 }[p.minutes] || 6;
     return {
       title, type: 'kraft',
-      items: slots.slice(0, n).map((sl) => ({ name: EX[sl][p.equip], ...scheme(p, !!EX[sl].c, goalOverride) })),
+      items: slots.slice(0, n).map((sl) => ({ name: pick(p, sl), ...scheme(p, !!EX[sl].c, goalOverride) })),
     };
   }
 
@@ -394,6 +494,8 @@
       endDate: end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
       weekTarget: start.value(currentWeek),
       training: buildTraining(p, cur),
+      health: healthNotes(p, cur),
+      fasting: FP.fasting(p),
       phases: buildPhases(p),
       entries,
     };

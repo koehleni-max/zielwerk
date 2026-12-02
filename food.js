@@ -91,8 +91,135 @@
     return best;
   }
 
+  /* Grundnahrungsmittel: Name | kcal | Protein | Kohlenhydrate | Fett je 100 g | übliche Portion in g */
+  const DB = `Haferflocken|370|13|59|7|50
+Reis (gekocht)|130|2.7|28|0.3|180
+Reis (roh)|350|7|78|0.6|75
+Nudeln (gekocht)|150|5|30|1|200
+Nudeln (roh)|355|12|71|1.5|100
+Kartoffeln (gekocht)|75|2|16|0.1|250
+Süßkartoffel|86|1.6|20|0.1|200
+Couscous (gekocht)|112|3.8|23|0.2|180
+Quinoa (gekocht)|120|4.4|21|1.9|180
+Vollkornbrot|220|8|40|1.5|50
+Toastbrot|265|8|49|3.5|25
+Brötchen|270|9|54|1.5|60
+Wrap / Tortilla|300|8|50|7|60
+Müsli|370|10|62|8|60
+Cornflakes|375|7|84|1|40
+Reiswaffel|385|8|81|3|8
+Hähnchenbrust|110|23|0|1.5|150
+Putenbrust|107|24|0|1|150
+Rinderhackfleisch|250|18|0|20|125
+Rinderhack mager|150|21|0|7|125
+Rindersteak|160|22|0|8|200
+Schweineschnitzel (natur)|110|22|0|2|150
+Bratwurst|290|13|1|26|100
+Salami|370|20|1|32|30
+Kochschinken|110|20|1|3|30
+Putenbrust-Aufschnitt|105|21|1|2|30
+Lachs|200|20|0|13|125
+Thunfisch (Dose, eigener Saft)|110|25|0|1|130
+Ei|150|13|1|11|55
+Magerquark|67|12|4|0.3|250
+Skyr|63|11|4|0.2|200
+Hüttenkäse|100|12|3|4.5|200
+Joghurt natur 3,5 %|65|3.5|4.5|3.5|150
+Griechischer Joghurt|130|3.5|4|10|150
+Milch 1,5 %|47|3.4|4.9|1.5|250
+Milch 3,5 %|65|3.4|4.8|3.6|250
+Haferdrink|45|0.5|7|1.5|250
+Gouda|350|24|0|28|30
+Mozzarella|250|18|1|19|125
+Feta|265|16|1|22|50
+Frischkäse|250|5.5|3|24|30
+Butter|740|0.7|0.6|82|10
+Olivenöl|885|0|0|100|10
+Sahne|300|2.4|3|32|30
+Erdnussbutter|600|25|12|50|20
+Mandeln|590|21|5|52|25
+Walnüsse|670|15|7|63|25
+Banane|90|1|20|0.3|120
+Apfel|52|0.3|12|0.2|150
+Orange|47|1|10|0.1|150
+Erdbeeren|33|0.7|6|0.4|150
+Blaubeeren|45|0.7|9|0.4|100
+Weintrauben|70|0.7|16|0.2|100
+Avocado|160|2|4|15|100
+Brokkoli|34|3|4|0.4|200
+Tomate|18|1|3|0.2|100
+Gurke|14|0.7|2|0.1|100
+Paprika|28|1|5|0.3|150
+Karotte|40|1|8|0.2|100
+Spinat|23|2.9|1|0.4|150
+Blattsalat|15|1.3|2|0.2|80
+Linsen (gekocht)|115|9|17|0.4|200
+Kidneybohnen (Dose)|105|7|15|0.6|125
+Kichererbsen (Dose)|130|7|18|2.5|125
+Tofu|125|13|2|7|150
+Proteinpulver (Whey)|380|78|6|5|30
+Proteinriegel|370|33|30|12|50
+Honig|305|0.3|76|0|15
+Marmelade|250|0.3|60|0|20
+Nuss-Nougat-Creme|540|6|57|31|20
+Vollmilchschokolade|535|7|57|30|25
+Chips|535|6|50|34|50
+Gummibärchen|345|7|77|0.5|50
+Kekse (Butterkeks)|440|8|73|12|25
+Tiefkühlpizza Salami|250|10|28|11|320
+Pommes frites|300|3.5|38|15|150
+Zucker|400|0|100|0|5
+Mehl|345|10|72|1|100
+Cola|42|0|10.6|0|330
+Orangensaft|45|0.7|9|0.2|200
+Apfelschorle|24|0|6|0|330
+Bier|42|0.5|3|0|500
+Wein|75|0.1|2.5|0|200`.split('\n').map((l) => {
+    const [n, k, p, c, f, por] = l.split('|');
+    return { n, k: +k, p: +p, c: +c, f: +f, por: +por, u: 'g' };
+  }).concat(ITEMS.map((i) => ({ n: `${i.n} (${i.src})`, k: i.k, p: i.p, c: i.c, f: i.f, por: 1, u: 'Portion' })));
+
+  const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  function search(q) {
+    const t = norm(q).split(/\s+/).filter(Boolean);
+    if (!t.length) return [];
+    return DB.filter((i) => t.every((x) => norm(i.n).includes(x)))
+      .sort((a, b) => norm(a.n).indexOf(t[0]) - norm(b.n).indexOf(t[0])).slice(0, 8);
+  }
+
+  // Open Food Facts (freie Produktdatenbank): Werte je 100 g
+  function fromOFF(pr) {
+    const nu = pr.nutriments || {};
+    const k = nu['energy-kcal_100g'] != null ? nu['energy-kcal_100g'] : nu.energy_100g != null ? nu.energy_100g / 4.184 : null;
+    if (!pr.product_name || k == null) return null;
+    const r = (v) => Math.round((Number(v) || 0) * 10) / 10;
+    const brand = String(Array.isArray(pr.brands) ? pr.brands[0] || '' : pr.brands || '').split(',')[0].replace(/^[a-z]{2}:/, '').trim();
+    return { n: pr.product_name + (brand ? ` · ${brand}` : ''), k: Math.round(k), p: r(nu.proteins_100g), c: r(nu.carbohydrates_100g), f: r(nu.fat_100g), por: 100, u: 'g' };
+  }
+  async function searchOnline(q) {
+    const run = async (query) => {
+      const res = await fetch('https://search.openfoodfacts.org/search?page_size=15&langs=de&q=' + encodeURIComponent(query));
+      if (!res.ok) throw new Error('Die Online-Suche ist gerade nicht erreichbar.');
+      const seen = new Set();
+      // Treffer ohne Nährwerte im Suchindex werden beim Antippen über den Barcode nachgeladen
+      return ((await res.json()).hits || []).map((h) => fromOFF(h) || (h.product_name && h.code ? { n: h.product_name + (Array.isArray(h.brands) && h.brands[0] ? ` · ${String(h.brands[0]).replace(/^[a-z]{2}:/, '')}` : ''), code: h.code, lazy: true, u: 'g' } : null))
+        .filter((x) => x && !seen.has(x.n.toLowerCase()) && seen.add(x.n.toLowerCase())).slice(0, 10);
+    };
+    // zuerst Produkte aus Deutschland, sonst weltweit
+    let out = [];
+    try { out = await run(`${q} countries:"en:germany"`); } catch (e) { /* zweiter Versuch unten */ }
+    return out.length ? out : run(q);
+  }
+  async function barcode(code) {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments`);
+    if (!res.ok) return null;
+    const j = await res.json();
+    return j.status === 1 ? fromOFF(j.product) : null;
+  }
+
   FP.food = {
     ITEMS,
+    search, searchOnline, barcode,
     buildDay,
     ranking(scope) {
       return ITEMS.filter((i) => i.t === 'main' && (scope === 'all' || i.src === "McDonald's"))
