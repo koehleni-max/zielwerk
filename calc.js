@@ -53,7 +53,7 @@
       };
     }
     return {
-      label: 'Gewicht', unit: 'kg', lowerBetter: p.goal === 'fat', time: false,
+      label: 'Gewicht', unit: 'kg', lowerBetter: p.goal === 'fat' || (p.targetWeight > 0 && p.targetWeight < p.weight), time: false,
       fmt: (v) => `${nf(v, 1)} kg`,
     };
   };
@@ -61,7 +61,16 @@
   FP.startMetric = (p) =>
     p.goal === 'strength' ? p.liftNow : p.goal === 'endurance' ? p.runNow : p.weight;
   FP.targetMetric = (p) =>
-    p.goal === 'strength' ? p.liftTarget : p.goal === 'endurance' ? p.runTarget : p.targetWeight;
+    p.goal === 'strength' ? p.liftTarget : p.goal === 'endurance' ? p.runTarget : p.targetWeight > 0 ? p.targetWeight : p.weight;
+
+  /* ---------- Mehrere Ziele ---------- */
+  FP.goalsOf = (p) => (Array.isArray(p.goals) && p.goals.length ? p.goals : [p.goal || 'fat']);
+  // Hauptziel bestimmt Verlaufskurve und Fortschrittsanzeige
+  FP.primaryGoal = function (gs, p) {
+    if (gs.includes('fat')) return 'fat';
+    if (gs.includes('muscle') && p.targetWeight > 0 && Math.abs(p.targetWeight - p.weight) >= 0.5) return 'muscle';
+    return gs.includes('strength') ? 'strength' : gs.includes('endurance') ? 'endurance' : 'muscle';
+  };
 
   /* ---------- Kernrechnung ---------- */
   function solve(p, o) {
@@ -70,7 +79,11 @@
     const wkTxt = `${o.adapted ? 'den verbleibenden ' : ''}${nf(Math.ceil(weeks))} Wochen`;
 
     const bmr = 10 * weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
-    const met = p.goal === 'endurance' ? 8.5 : 4.5;
+    const gs = FP.goalsOf(p);
+    const met = gs.includes('endurance') ? (gs.length > 1 ? 6.5 : 8.5) : 4.5;
+    // Muskelaufbau: Gewicht darf steigen (bulk), gleich bleiben (hold) oder sinken (cut)
+    const mMode = p.goal !== 'muscle' ? '' : !(p.targetWeight > 0) || Math.abs(p.targetWeight - p.weight) < 0.5 ? 'hold' : p.targetWeight < p.weight ? 'cut' : 'bulk';
+    const gentle = mMode === 'cut' || (p.goal === 'fat' && gs.includes('muscle'));
     const trainKcal = (p.days * (met - 1) * weight * (p.minutes / 60)) / 7;
     const tdee = bmr * ACT[p.activity] + trainKcal + (o.tdeeCorr || 0);
     const floor = p.sex === 'm' ? 1500 : 1200;
@@ -79,7 +92,7 @@
     let reachable, weeksNeeded = Math.ceil(weeks), value;
     const now = o.metricNow;
 
-    if (p.goal === 'fat') {
+    if (p.goal === 'fat' || mMode === 'cut') {
       const diff = weight - p.targetWeight;
       if (diff <= 0.05) {
         status = 'done';
@@ -87,8 +100,8 @@
         reachable = weight; value = () => weight;
       } else {
         const req = diff / weeks;
-        const comfy = 0.0075 * weight;
-        const hardMax = Math.min(0.01 * weight, (Math.max(0, tdee - floor) * 7) / 7700);
+        const comfy = (gentle ? 0.005 : 0.0075) * weight;
+        const hardMax = Math.min((gentle ? 0.0075 : 0.01) * weight, (Math.max(0, tdee - floor) * 7) / 7700);
         rate = Math.min(req, hardMax);
         status = req <= Math.min(comfy, hardMax) ? 'ok' : req <= hardMax ? 'ambitious' : 'unrealistic';
         kcal = tdee - (rate * 7700) / 7;
@@ -100,6 +113,9 @@
         else if (status === 'ambitious') verdict = `Machbar, aber fordernd: ${nf(rate, 2)} kg pro Woche liegen am oberen Rand dessen, was ohne Muskelverlust sinnvoll ist.`;
         else verdict = `In ${wkTxt} sind gesund etwa ${nf(reachable, 1)} kg erreichbar (max. ${nf(rate, 2)} kg pro Woche). Für ${nf(p.targetWeight, 1)} kg brauchst du rund ${nf(weeksNeeded)} Wochen. Der Plan fährt das maximal sichere Tempo.`;
       }
+    } else if (mMode === 'hold') {
+      reachable = weight; value = () => p.weight;
+      verdict = 'Muskelaufbau bei gleichem Gewicht: Du isst auf Erhaltung mit viel Protein, baust Muskeln auf und verlierst dabei langsam Fett. Das klappt am besten bei Einsteigern, nach Trainingspausen und mit etwas Fettreserve. Die Waage bleibt etwa gleich – deinen Fortschritt siehst du an Kraftwerten, Umfängen und im Spiegel.';
     } else if (p.goal === 'muscle') {
       const diff = p.targetWeight - weight;
       if (diff <= 0.05) {
@@ -164,6 +180,7 @@
       }
     }
 
+    if (gentle && status !== 'done') verdict += ' Weil du dabei Muskeln aufbauen willst, bleibt das Defizit moderat: viel Protein, schwer trainieren, nicht hungern.';
     kcal = Math.max(floor, roundTo(kcal, 10));
     if (has(p, 'pregnant') && kcal < tdee) {
       kcal = roundTo(tdee, 10);
@@ -291,7 +308,7 @@
         ? 'In den ersten Wochen nur Gehen und leichte Bewegung. Krafttraining erst nach Freigabe deines Behandlungsteams (meist nach 6–8 Wochen), dann leicht einsteigen.'
         : 'Krafttraining ist jetzt besonders wichtig, damit du Fett statt Muskeln verlierst. Langsam steigern und bei Schwindel sofort pausieren.']);
     }
-    if (has(p, 'knee')) n.push(['Knie', 'Tiefe Kniebeugen, Ausfallschritte und Sprünge wurden durch kniefreundliche Übungen ersetzt. Nur im schmerzfreien Bereich arbeiten.' + (p.goal === 'endurance' ? ' Läufe kannst du 1:1 durch Rad, Crosstrainer oder Schwimmen ersetzen.' : '')]);
+    if (has(p, 'knee')) n.push(['Knie', 'Tiefe Kniebeugen, Ausfallschritte und Sprünge wurden durch kniefreundliche Übungen ersetzt. Nur im schmerzfreien Bereich arbeiten.' + (FP.goalsOf(p).includes('endurance') ? ' Läufe kannst du 1:1 durch Rad, Crosstrainer oder Schwimmen ersetzen.' : '')]);
     if (has(p, 'back')) n.push(['Rücken', 'Schweres Kreuzheben und vorgebeugtes Rudern wurden ersetzt. Rumpf anspannen, neutrale Wirbelsäule, kein Training in den Schmerz.']);
     if (has(p, 'shoulder')) n.push(['Schulter', 'Überkopfdrücken und Langhantel-Bankdrücken wurden ersetzt. Ellbogen beim Drücken etwa 45° am Körper, Bewegungsumfang schmerzfrei halten.']);
     if (has(p, 'bp')) n.push(['Bluthochdruck / Herz', 'Keine Maximalversuche und keine Pressatmung – gleichmäßig weiteratmen, mindestens 8 Wiederholungen pro Satz. Bitte Training vorab ärztlich freigeben lassen.']);
@@ -325,7 +342,9 @@
   const DAYMAP = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5] };
 
   function scheme(p, compound, goalOverride) {
-    const g = goalOverride || p.goal, e = p.exp;
+    const gs = FP.goalsOf(p), e = p.exp;
+    const order = compound ? ['strength', 'muscle', 'fat', 'endurance'] : ['muscle', 'strength', 'fat', 'endurance'];
+    const g = goalOverride || order.find((x) => gs.includes(x));
     let s;
     if (g === 'strength') s = compound ? [{ a: 3, f: 4, e: 5 }[e], '3–5', '3 min'] : [3, '8–10', '90 s'];
     else if (g === 'muscle') s = compound ? [{ a: 3, f: 4, e: 4 }[e], '6–10', '2 min'] : [{ a: 3, f: 3, e: 4 }[e], '10–15', '75 s'];
@@ -374,42 +393,49 @@
     ] };
   }
 
-  function buildTraining(p, cur) {
+  function buildTraining(p, runNow) {
     const idx = DAYMAP[p.days];
+    const gs = FP.goalsOf(p), endu = gs.includes('endurance'), mixed = endu && gs.length > 1;
+    const lifting = gs.includes('muscle') || gs.includes('strength');
     let days, split;
-    if (p.goal === 'endurance') {
-      const pace = cur.metricNow / p.runDist;
-      const seq = {
+    if (endu) {
+      const pace = runNow / p.runDist;
+      const seq = mixed ? {
+        2: ['S', 'long'], 3: lifting ? ['S', 'interval', 'S'] : ['interval', 'S', 'long'],
+        4: ['S', 'interval', 'S', 'long'], 5: ['S', 'interval', 'S', 'easy', 'long'],
+        6: ['S', 'interval', 'S', 'tempo', 'S', 'long'],
+      }[p.days] : {
         2: ['interval', 'long'], 3: ['interval', 'easy', 'long'],
         4: ['interval', 'S', 'easy', 'long'], 5: ['interval', 'S', 'easy', 'tempo', 'long'],
         6: ['interval', 'S', 'easy', 'tempo', 'S', 'long'],
       }[p.days];
       let s = 0;
-      days = seq.map((k) => (k === 'S' ? strengthDay(p, s++ ? 'fullB' : 'fullA') : runDay(p, k, pace)));
+      days = seq.map((k) => (k === 'S' ? strengthDay(p, ['fullA', 'fullB', 'fullC'][s++ % 3]) : runDay(p, k, pace)));
       const runs = seq.filter((k) => k !== 'S').length;
       split = `${runs} Läufe${p.days - runs ? ` + ${p.days - runs}× Kraft` : ''}`;
     } else {
       const [name, keys] = SPLITS[p.days];
       split = name;
       days = keys.map((k) => strengthDay(p, k));
-      if (p.goal === 'fat' && p.minutes >= 45) {
+      if (gs.includes('fat') && p.minutes >= 45) {
         days.forEach((d) => d.items.push({ name: 'Cardio-Finisher', detail: '10–15 min zügig gehen (Steigung), Rad oder Rudern' }));
       }
     }
     days.forEach((d, i) => (d.day = WEEKDAYS[idx[i]]));
 
     const rules = [];
-    if (p.goal === 'endurance') {
+    if (endu) {
       rules.push('80 % der Laufzeit wirklich locker – die Tempo-Angaben sind Obergrenzen, keine Mindestwerte.');
       rules.push('Wochenumfang höchstens um 10 % steigern. Jede 4. Woche Umfang um ein Drittel kürzen.');
       rules.push('Die Zeiten passen sich an, sobald du im Fortschritt eine neue Testzeit einträgst.');
-    } else {
+    }
+    if (!endu || mixed) {
       rules.push('Doppelte Progression: Schaffst du in allen Sätzen das obere Wiederholungsende, erhöhe beim nächsten Mal das Gewicht um 2,5–5 %.');
       rules.push('Jeder Satz endet 1–2 saubere Wiederholungen vor dem Muskelversagen.');
       rules.push(p.exp === 'a' ? 'Erste 2 Wochen bewusst leicht starten und Technik lernen.' : 'Jede 4.–6. Woche Entlastung: gleiche Übungen, halbe Satzzahl.');
       if (p.equip === 'bw') rules.push('Ohne Gewichte steigerst du über langsameres Tempo, Pausen am tiefsten Punkt und schwerere Varianten.');
     }
-    if (p.goal === 'fat') rules.push('Zusätzlich täglich 8.000–10.000 Schritte – das bringt mehr als jede Extra-Cardioeinheit.');
+    if (gs.includes('fat')) rules.push('Zusätzlich täglich 8.000–10.000 Schritte – das bringt mehr als jede Extra-Cardioeinheit.');
     rules.push('7–9 Stunden Schlaf. An freien Tagen spazieren oder mobilisieren.');
 
     return { split, days, rules };
@@ -435,11 +461,32 @@
 
   /* ---------- Gesamtplan inkl. Anpassung an echten Fortschritt ---------- */
   FP.computePlan = function (p, log) {
+    const gs = FP.goalsOf(p);
+    const kinds = [];
+    if (gs.includes('fat')) kinds.push('fat'); else if (gs.includes('muscle')) kinds.push('muscle');
+    if (gs.includes('strength')) kinds.push('strength');
+    if (gs.includes('endurance')) kinds.push('endurance');
+    const prim = FP.primaryGoal(gs, p);
+    kinds.sort((a, b) => (b === prim) - (a === prim));
+    const parts = kinds.map((g) => { const pg = { ...p, goal: g, goals: gs }; return { g, pg, plan: single(pg, log) }; });
+    const main = parts[0].plan;
+    const src = (parts.find((x) => x.g === 'fat' || x.g === 'muscle') || parts[0]).plan; // gibt die Kalorien vor
+    const protein = src.bar ? src.protein : Math.max(...parts.map((x) => x.plan.protein));
+    const carbs = src.bar ? src.carbs : Math.max(50, Math.round((src.kcal - protein * 4 - src.fat * 9) / 4));
+    const endu = parts.find((x) => x.g === 'endurance');
+    return {
+      ...main, kcal: src.kcal, protein, fat: src.fat, carbs, tdee: src.tdee, bmr: src.bmr, water: src.water, bar: src.bar,
+      parts: parts.map((x) => ({ g: x.g, pg: x.pg, status: x.plan.status, verdict: x.plan.verdict, weekTarget: x.plan.weekTarget })),
+      training: buildTraining(p, endu ? endu.plan.metricNow : 0),
+    };
+  };
+
+  function single(p, log) {
     const start = solve(p, { weight: p.weight, weeks: p.weeks, metricNow: FP.startMetric(p) });
     const milestones = [];
     for (let w = 0; w <= p.weeks; w++) milestones.push(start.value(w));
 
-    const entries = (log || []).slice().sort((x, y) => x.date.localeCompare(y.date));
+    const entries = (log || []).map((e) => ({ ...e, metric: p.goal === 'strength' ? e.lift : p.goal === 'endurance' ? e.run : undefined })).sort((x, y) => x.date.localeCompare(y.date));
     const last = entries[entries.length - 1];
     let cur = start, adjust = null;
     const byWeight = p.goal === 'fat' || p.goal === 'muscle';
@@ -461,7 +508,7 @@
       const ahead = m.lowerBetter ? metricNow <= planned : metricNow >= planned;
       const gap = Math.abs(metricNow - planned);
       const gapTxt = m.time ? FP.fmtTime(gap) + ' min' : m.fmt(gap);
-      const small = gap < Math.abs(FP.targetMetric(p) - FP.startMetric(p)) * 0.03;
+      const small = gap < Math.max(Math.abs(FP.targetMetric(p) - FP.startMetric(p)) * 0.03, byWeight ? 0.4 : 0);
       let text;
       if (cur.status === 'done') text = 'Ziel erreicht!';
       else if (small) text = 'Du liegst genau im Plan.';
@@ -493,7 +540,6 @@
       ...cur, start, milestones, adjust, currentWeek,
       endDate: end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
       weekTarget: start.value(currentWeek),
-      training: buildTraining(p, cur),
       health: healthNotes(p, cur),
       fasting: FP.fasting(p),
       phases: buildPhases(p),

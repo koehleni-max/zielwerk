@@ -16,8 +16,9 @@
   const DIET = { normal: 'Normal', mixed: 'Gemischt', fastfood: 'Nur Fast Food' };
   const STATUS = { ok: ['Realistisch', 'ok'], ambitious: ['Ambitioniert', 'warn'], unrealistic: ['Zeitraum zu knapp', 'bad'], done: ['Ziel erreicht', 'ok'] };
   const NUM = ['age', 'height', 'weight', 'days', 'minutes', 'weeks', 'targetWeight', 'liftNow', 'liftTarget', 'runDist', 'barMonths'];
-  const MULTI = ['cond', 'gear'];
-  const DEFAULTS = { sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', cond: [], healthNote: '', fast: 'off', fastStart: '12:00' };
+  const MULTI = ['cond', 'gear', 'goals'];
+  const goalNames = (p) => FP.goalsOf(p).map((g) => GOALS[g]).join(' + ');
+  const DEFAULTS = { goals: null, sex: 'm', activity: 'leicht', exp: 'a', days: 3, minutes: 60, equip: 'gym', gear: ['db'], goal: 'fat', weeks: 12, diet: 'normal', ffScope: 'mcd', lift: 'bench', runDist: 5, bariatric: 'no', barMonths: '', cond: [], healthNote: '', fast: 'off', fastStart: '12:00' };
   const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const QUOTES = ['Du musst nicht perfekt sein – nur heute wieder auftauchen.', 'Eine Einheit ändert wenig. Hundert ändern alles.', 'Motivation bringt dich los, Gewohnheit bringt dich an.', 'Ein schlechtes Training schlägt kein Training.', 'Dein zukünftiges Ich bedankt sich für heute.', 'Kleine Schritte zählen – solange du sie gehst.', 'Fortschritt ist leise. Bleib dran, bis er laut wird.', 'Heute zählt nur, was du heute tust.', 'Nicht die Waage entscheidet, sondern die Summe deiner Tage.', 'Müde ist kein Grund, nur ein Gefühl.'];
 
@@ -70,10 +71,12 @@
     const m = FP.metric(p);
     if (p.goal === 'strength') return `${esc(FP.LIFTS[p.lift].name.replace(' (max. Wdh.)', ''))}: ${m.fmt(p.liftNow)} → ${m.fmt(p.liftTarget)}`;
     if (p.goal === 'endurance') return `${nf(p.runDist, p.runDist % 1 ? 1 : 0)} km: ${m.fmt(p.runNow)} → ${m.fmt(p.runTarget)}`;
+    if (!(p.targetWeight > 0) || Math.abs(p.targetWeight - p.weight) < 0.5) return `Muskeln aufbauen bei ${nf(p.weight, 1)} kg`;
     return `${nf(p.weight, 1)} → ${nf(p.targetWeight, 1)} kg`;
   }
   function progressPct(p, plan) {
     const s0 = FP.startMetric(p), tg = FP.targetMetric(p);
+    if (tg === s0) return Math.round(Math.min(1, (plan.currentWeek - 1) / p.weeks) * 100);
     const cur = p.goal === 'fat' || p.goal === 'muscle' ? plan.weight : plan.metricNow;
     return Math.round(Math.min(1, Math.max(0, (cur - s0) / (tg - s0))) * 100);
   }
@@ -145,6 +148,7 @@
 
   function renderWizard() {
     if (!ui.draft) ui.draft = Object.assign({}, DEFAULTS, state.profile || {});
+    if (!Array.isArray(ui.draft.goals) || !ui.draft.goals.length) ui.draft.goals = [ui.draft.goal || 'fat'];
     const d = ui.draft, s = ui.step;
     const titles = ['Über dich', 'Deine Gesundheit', 'Dein Training', 'Dein Ziel', 'Deine Ernährung'];
     const last = titles.length - 1;
@@ -174,22 +178,28 @@
         ${d.equip === 'home' ? `<div><span class="label">Welche Geräte hast du zuhause?</span>${seg('gear', GEAR, d.gear, '', 'checkbox')}<small>Nichts angekreuzt = Übungen mit dem eigenen Körpergewicht.</small></div>` : ''}`;
     } else if (s === 3) {
       let f = '';
-      if (d.goal === 'fat' || d.goal === 'muscle') {
-        f = num('targetWeight', 'Zielgewicht', d.targetWeight, 'kg', 'min="35" max="250" step="0.1"');
-      } else if (d.goal === 'strength') {
+      const G = d.goals;
+      if (G.includes('fat')) {
+        f += num('targetWeight', 'Zielgewicht', d.targetWeight, 'kg', 'min="35" max="250" step="0.1"');
+      } else if (G.includes('muscle')) {
+        f += num('targetWeight', 'Zielgewicht (optional)', d.targetWeight, 'kg', 'min="35" max="250" step="0.1"') +
+          '<small>Leer lassen, wenn dein Gewicht gleich bleiben soll. Du kannst auch ein niedrigeres Gewicht eintragen – Muskelaufbau geht auch beim Abnehmen.</small>';
+      }
+      if (G.includes('strength')) {
         const u = FP.LIFTS[d.lift].unit;
-        f = `<label class="field"><span>Übung</span><select name="lift">${Object.entries(FP.LIFTS).map(([k, l]) =>
+        f += `<label class="field"><span>Übung</span><select name="lift">${Object.entries(FP.LIFTS).map(([k, l]) =>
             `<option value="${k}" ${d.lift === k ? 'selected' : ''}>${l.name}</option>`).join('')}</select></label>
           <div class="grid2">${num('liftNow', 'Aktuell', d.liftNow, u, 'min="1" max="500" step="0.5"')}${num('liftTarget', 'Ziel', d.liftTarget, u, 'min="1" max="600" step="0.5"')}</div>
           <small>${FP.LIFTS[d.lift].reps ? 'Maximale saubere Wiederholungen am Stück.' : 'Gewicht, das du für 1 saubere Wiederholung schaffst (geschätzt reicht).'}</small>`;
-      } else {
-        f = `<div><span class="label">Distanz</span>${seg('runDist', [[5, '5 km'], [10, '10 km'], [21.1, 'Halbmarathon']], d.runDist)}</div>
+      }
+      if (G.includes('endurance')) {
+        f += `<div><span class="label">Distanz</span>${seg('runDist', [[5, '5 km'], [10, '10 km'], [21.1, 'Halbmarathon']], d.runDist)}</div>
           <div class="grid2">${txt('runNowStr', 'Aktuelle Zeit', d.runNowStr, 'z. B. 32:00')}${txt('runTargetStr', 'Zielzeit', d.runTargetStr, 'z. B. 27:30')}</div>
           <small>Format mm:ss oder h:mm:ss. Noch nie gelaufen? Schätze deine aktuelle Zeit vorsichtig.</small>`;
       }
-      body = `<div><span class="label">Was willst du erreichen?</span>${seg('goal', [
-          ['fat', 'Abnehmen', 'Fett runter, Muskeln halten'], ['muscle', 'Muskelaufbau', 'Masse sauber zulegen'],
-          ['strength', 'Kraft steigern', 'mehr Gewicht bewegen'], ['endurance', 'Ausdauer', 'schneller laufen']], d.goal, 'big')}</div>
+      body = `<div><span class="label">Was willst du erreichen? (mehrere möglich)</span>${seg('goals', [
+          ['fat', 'Abnehmen', 'Fett runter, Muskeln halten'], ['muscle', 'Muskelaufbau', 'mehr Muskelmasse'],
+          ['strength', 'Kraft steigern', 'mehr Gewicht bewegen'], ['endurance', 'Ausdauer', 'schneller laufen']], d.goals, 'big', 'checkbox')}</div>
         ${f}
         <div><span class="label">In welchem Zeitraum?</span>
           <div class="row"><input type="range" name="weeks" min="4" max="52" step="1" value="${d.weeks}" style="flex:1"><output>${d.weeks} Wochen</output></div></div>`;
@@ -242,23 +252,32 @@
     }
     if (step === 1 && d.bariatric === 'yes' && bad(d.barMonths, 0, 600)) return 'Bitte gib an, vor wie vielen Monaten die OP war (0 = unter einem Monat).';
     if (step === 3) {
-      if (d.goal === 'fat' && (d.cond || []).includes('pregnant')) return 'In der Schwangerschaft bitte nicht gezielt abnehmen – wähle ein anderes Ziel, z. B. Kraft oder Ausdauer.';
-      if (d.goal === 'fat' || d.goal === 'muscle') {
+      const G = d.goals || [];
+      if (!G.length) return 'Bitte wähle mindestens ein Ziel.';
+      const cutting = d.targetWeight > 0 && d.targetWeight < d.weight;
+      if ((G.includes('fat') || cutting) && (d.cond || []).includes('pregnant')) return 'In der Schwangerschaft bitte nicht gezielt abnehmen – wähle ein anderes Ziel, z. B. Kraft oder Ausdauer.';
+      if (G.includes('fat')) {
         if (bad(d.targetWeight, 35, 250)) return 'Bitte gib dein Zielgewicht an.';
-        if (d.goal === 'fat' && d.targetWeight >= d.weight) return 'Zum Abnehmen muss das Zielgewicht unter deinem aktuellen Gewicht liegen.';
-        if (d.goal === 'muscle' && d.targetWeight <= d.weight) return 'Zum Aufbauen muss das Zielgewicht über deinem aktuellen Gewicht liegen.';
+        if (d.targetWeight >= d.weight) return 'Zum Abnehmen muss das Zielgewicht unter deinem aktuellen Gewicht liegen.';
+      } else if (G.includes('muscle')) {
+        if (d.targetWeight !== '' && d.targetWeight != null && bad(d.targetWeight, 35, 250)) return 'Bitte gib ein gültiges Zielgewicht an oder lass das Feld leer.';
+      } else d.targetWeight = '';
+      if (d.targetWeight > 0) {
         const bmi = d.targetWeight / Math.pow(d.height / 100, 2);
-        if (d.goal === 'fat' && bmi < 18.5) return `Dieses Zielgewicht läge im Untergewicht (BMI ${nf(bmi, 1)}). Bitte wähle mindestens ${nf(Math.ceil(18.5 * Math.pow(d.height / 100, 2) * 10) / 10, 1)} kg.`;
-      } else if (d.goal === 'strength') {
-        if (bad(d.liftNow, 1, 500)) return 'Bitte gib deinen aktuellen Wert an.';
-        if (bad(d.liftTarget, 1, 600) || d.liftTarget <= d.liftNow) return 'Der Zielwert muss über deinem aktuellen Wert liegen.';
-      } else {
+        if (cutting && bmi < 18.5) return `Dieses Zielgewicht läge im Untergewicht (BMI ${nf(bmi, 1)}). Bitte wähle mindestens ${nf(Math.ceil(18.5 * Math.pow(d.height / 100, 2) * 10) / 10, 1)} kg.`;
+      }
+      if (G.includes('strength')) {
+        if (bad(d.liftNow, 1, 500)) return 'Bitte gib deinen aktuellen Kraftwert an.';
+        if (bad(d.liftTarget, 1, 600) || d.liftTarget <= d.liftNow) return 'Der Kraft-Zielwert muss über deinem aktuellen Wert liegen.';
+      }
+      if (G.includes('endurance')) {
         d.runNow = FP.parseTime(d.runNowStr);
         d.runTarget = FP.parseTime(d.runTargetStr);
         if (!(d.runNow > 0)) return 'Bitte gib deine aktuelle Zeit an, z. B. 32:00.';
         if (!(d.runTarget > 0) || d.runTarget >= d.runNow) return 'Die Zielzeit muss schneller sein als deine aktuelle Zeit.';
         if (d.runNow / d.runDist < 2.5 || d.runNow / d.runDist > 15) return 'Diese Zeit passt nicht zur Distanz – bitte prüfe das Format (mm:ss).';
       }
+      d.goal = FP.primaryGoal(G, d);
     }
     if (step === 4 && !FP.fastAllowed(d)) d.fast = 'off';
     return '';
@@ -332,12 +351,14 @@
     const eaten = foodTotals(today);
     const quote = QUOTES[Math.floor(Date.now() / 86400000) % QUOTES.length];
     return `<section class="card hero">
-        <div class="eyebrow">Dein Ziel · ${GOALS[p.goal]}</div>
+        <div class="eyebrow">${plan.parts.length > 1 ? 'Deine Ziele' : 'Dein Ziel'} · ${goalNames(p)}</div>
         <h1>${goalLine(p)}</h1>
         <div class="hero-meta"><span class="badge ${st[1]}">${st[0]}</span><span>bis ${plan.endDate} · Woche ${plan.currentWeek} von ${p.weeks}</span></div>
         <div class="progress" title="${pct} % geschafft"><i style="width:${pct}%"></i></div>
         <p>${esc(plan.verdict)}</p>
       </section>
+      ${plan.parts.length > 1 ? `<section class="card"><h2>Deine weiteren Ziele</h2>${plan.parts.slice(1).map((x) => `<div class="phase"><span><span class="badge ${STATUS[x.status][1]}">${STATUS[x.status][0]}</span></span><div><h3>${goalLine(x.pg)}</h3><p>${esc(x.verdict)}</p><p>Ziel diese Woche: <b>${FP.metric(x.pg).fmt(x.weekTarget)}</b></p></div></div>`).join('')}
+        <p class="muted" style="margin:14px 0 0;font-size:.85rem">Mehrere Ziele gleichzeitig gehen – jedes kommt aber etwas langsamer voran als allein. Kalorien richten sich nach deinem Gewichtsziel, das Training deckt alle Ziele ab.</p></section>` : ''}
       <section class="card">
         <div class="row between"><div><div class="streak">${sk}<em>${sk === 1 ? 'Tag' : 'Tage'} in Folge</em></div></div><b>${doneWeek} / ${days.length} Einheiten diese Woche</b></div>
         <div class="dots">${week.map((d, i) => `<span class="${dayOf(d).trained ? 'done' : sched.includes(WD[i]) ? 'plan' : ''} ${d === today ? 'today' : ''}"><i></i>${WD[i]}</span>`).join('')}</div>
@@ -373,7 +394,7 @@
     const tr = plan.training, days = activeDays(plan), custom = !!state.customPlan;
     const ph = plan.phases.find((x) => plan.currentWeek >= x.from && plan.currentWeek <= x.to) || plan.phases[0];
     return `<section class="card hero"><div class="eyebrow">Trainingsplan · ${custom ? 'Eigener Plan' : EQUIP[p.equip]}</div><h1>${custom ? 'Dein Plan' : esc(tr.split)}</h1>
-        <p style="margin:12px 0 16px" class="muted">${custom ? 'Du trainierst nach deinem eigenen Plan.' : `${p.days} Einheiten pro Woche à ${p.minutes} Minuten, abgestimmt auf „${GOALS[p.goal]}“, dein Level (${EXP[p.exp]}) und deine Geräte.`}</p>
+        <p style="margin:12px 0 16px" class="muted">${custom ? 'Du trainierst nach deinem eigenen Plan.' : `${p.days} Einheiten pro Woche à ${p.minutes} Minuten, abgestimmt auf „${goalNames(p)}“, dein Level (${EXP[p.exp]}) und deine Geräte.`}</p>
         <div class="row"><button class="btn small" data-act="planedit">Plan bearbeiten</button><button class="btn ghost small" data-act="plannew">Eigenen Plan neu erstellen</button>
           ${custom ? '<button class="btn ghost small" data-act="planreset">Berechneten Plan wiederherstellen</button>' : ''}</div></section>
       ${plan.health.length ? `<div class="note"><p><b>Angepasst an:</b> ${plan.health.map(([t]) => esc(t)).join(', ')}. Details stehen unter „Heute“.</p></div>` : ''}
@@ -544,9 +565,10 @@
 
   function viewTrack(p, plan, m) {
     const byWeight = p.goal === 'fat' || p.goal === 'muscle';
-    const metricField = byWeight ? '' : m.time
-      ? txt('metric', `${m.label} (Testlauf)`, '', 'z. B. 30:45')
-      : num('metric', m.label, '', m.unit, 'min="1" step="0.5"');
+    const G = FP.goalsOf(p);
+    const liftM = G.includes('strength') ? FP.metric({ ...p, goal: 'strength' }) : null;
+    const runM = G.includes('endurance') ? FP.metric({ ...p, goal: 'endurance' }) : null;
+    const extra = (liftM ? num('lift', liftM.label, '', liftM.unit, 'min="1" step="0.5"') : '') + (runM ? txt('run', `${runM.label} (Testlauf)`, '', 'z. B. 30:45') : '');
     const rows = plan.entries.slice().reverse();
     const bd = badges(p, plan), got = bd.filter((b) => b[2]).length;
     const doneWeek = weekDates().filter((d) => dayOf(d).trained).length;
@@ -556,7 +578,8 @@
             <label class="field"><span>Datum</span><input type="date" name="date" value="${FP.today()}" min="${p.startDate}" max="${FP.today()}" required></label>
             ${num('weight', 'Gewicht', '', 'kg', 'min="35" max="250" step="0.1" required')}
           </div>
-          <div class="grid2">${metricField}${num('sessions', 'Einheiten diese Woche', doneWeek || '', `von ${p.days}`, 'min="0" max="7" step="1"')}</div>
+          ${extra ? `<div class="grid2">${extra}</div>` : ''}
+          ${num('sessions', 'Einheiten diese Woche', doneWeek || '', `von ${p.days}`, 'min="0" max="7" step="1"')}
           ${ui.err ? `<div class="err">${esc(ui.err)}</div>` : ''}
           <div class="row"><button class="btn">Speichern</button><small>Am besten 1× pro Woche, morgens nüchtern wiegen.</small></div>
         </form></section>
@@ -565,8 +588,8 @@
         <div class="badges">${bd.map(([t, x, on]) => `<div class="${on ? 'on' : ''}"><i>${on ? '★' : '☆'}</i><b>${t}</b><small>${x}</small></div>`).join('')}</div></section>
       <section class="card"><h2>Plan gegen Wirklichkeit</h2>${chart(p, plan)}</section>
       <section class="card"><h2>Deine Einträge</h2>
-        ${rows.length ? `<div class="scroll"><table><tr><th>Datum</th><th class="n">Gewicht</th>${byWeight ? '' : `<th class="n">${esc(m.label.replace(' (max. Wdh.)', ''))}</th>`}<th class="n">Einheiten</th><th></th></tr>
-          ${rows.map((e) => `<tr><td>${new Date(e.date + 'T00:00:00').toLocaleDateString('de-DE')}</td><td class="n">${nf(e.weight, 1)} kg</td>${byWeight ? '' : `<td class="n">${e.metric ? m.fmt(e.metric) : '–'}</td>`}<td class="n">${e.sessions == null ? '–' : e.sessions}</td><td class="n"><button class="link" data-act="dellog" data-date="${e.date}" aria-label="Eintrag löschen">löschen</button></td></tr>`).join('')}
+        ${rows.length ? `<div class="scroll"><table><tr><th>Datum</th><th class="n">Gewicht</th>${liftM ? `<th class="n">${esc(liftM.label.replace(' (max. Wdh.)', ''))}</th>` : ''}${runM ? '<th class="n">Laufzeit</th>' : ''}<th class="n">Einheiten</th><th></th></tr>
+          ${rows.map((e) => `<tr><td>${new Date(e.date + 'T00:00:00').toLocaleDateString('de-DE')}</td><td class="n">${nf(e.weight, 1)} kg</td>${liftM ? `<td class="n">${e.lift ? liftM.fmt(e.lift) : '–'}</td>` : ''}${runM ? `<td class="n">${e.run ? runM.fmt(e.run) : '–'}</td>` : ''}<td class="n">${e.sessions == null ? '–' : e.sessions}</td><td class="n"><button class="link" data-act="dellog" data-date="${e.date}" aria-label="Eintrag löschen">löschen</button></td></tr>`).join('')}
           </table></div>` : '<p class="muted" style="margin:0">Noch keine Einträge. Mit deinem ersten Check-in beginnt der Plan, sich an dich anzupassen.</p>'}
       </section>`;
   }
@@ -576,7 +599,7 @@
     const health = [p.bariatric === 'yes' ? 'Magen-OP' : ''].concat(COND.filter(([k]) => (p.cond || []).includes(k)).map(([, l]) => l), p.healthNote || '').filter(Boolean).join(', ') || 'Keine Angaben';
     const fa = FP.fasting(p);
     const rows = [
-      ['Ziel', `${GOALS[p.goal]} · ${goalLine(p)}`], ['Zeitraum', `${p.weeks} Wochen ab ${new Date(p.startDate + 'T00:00:00').toLocaleDateString('de-DE')}`],
+      ['Ziel', `${goalNames(p)} · ${goalLine(p)}`], ['Zeitraum', `${p.weeks} Wochen ab ${new Date(p.startDate + 'T00:00:00').toLocaleDateString('de-DE')}`],
       ['Körper', `${p.sex === 'm' ? 'Männlich' : 'Weiblich'}, ${p.age} Jahre, ${p.height} cm, Start ${nf(p.weight, 1)} kg`],
       ['Gesundheit', health], ['Training', `${p.days}× pro Woche, ${p.minutes} min, ${EQUIP[p.equip]}${gear}`], ['Erfahrung', EXP[p.exp]],
       ['Ernährung', DIET[p.diet] + (fa ? ` · Fasten ${fa.label} (${fa.start}–${fa.end} Uhr)` : '')],
@@ -742,7 +765,7 @@
     }
   });
   app.addEventListener('change', (ev) => {
-    if (['goal', 'lift', 'diet', 'bariatric', 'equip', 'fast'].includes(ev.target.name) && ui.draft && app.querySelector('form[data-form="wizard"]')) { readStep(); ui.err = ''; render(); }
+    if (['goals', 'lift', 'diet', 'bariatric', 'equip', 'fast'].includes(ev.target.name) && ui.draft && app.querySelector('form[data-form="wizard"]')) { readStep(); ui.err = ''; render(); }
   });
 
   app.addEventListener('submit', async (ev) => {
@@ -780,9 +803,13 @@
       const e = { date: fd.get('date'), weight: n(fd.get('weight')) };
       if (!e.date || e.date < p.startDate || e.date > FP.today()) ui.err = 'Bitte wähle ein Datum zwischen Planstart und heute.';
       else if (!(e.weight >= 35 && e.weight <= 250)) ui.err = 'Bitte gib dein Gewicht an.';
-      if (!ui.err && fd.get('metric')) {
-        e.metric = m.time ? FP.parseTime(fd.get('metric')) : n(fd.get('metric'));
-        if (!(e.metric > 0)) ui.err = m.time ? 'Bitte gib die Zeit als mm:ss an.' : 'Bitte gib einen gültigen Wert an.';
+      if (!ui.err && fd.get('lift')) {
+        e.lift = n(fd.get('lift'));
+        if (!(e.lift > 0)) ui.err = 'Bitte gib einen gültigen Kraftwert an.';
+      }
+      if (!ui.err && fd.get('run')) {
+        e.run = FP.parseTime(fd.get('run'));
+        if (!(e.run > 0)) ui.err = 'Bitte gib die Laufzeit als mm:ss an.';
       }
       if (!ui.err && fd.get('sessions') !== '' && fd.get('sessions') != null) e.sessions = Math.max(0, Math.min(7, Math.round(n(fd.get('sessions')))));
       if (ui.err) return render();
@@ -824,6 +851,15 @@
       customPlan: Array.isArray(d.customPlan) ? d.customPlan : null,
       best: d.best || 0,
     });
+    // ältere Daten: ein einzelnes Ziel und ein gemeinsames Messwert-Feld
+    const p = state.profile;
+    if (p) {
+      if (!Array.isArray(p.goals) || !p.goals.length) p.goals = [p.goal || 'fat'];
+      state.log.forEach((e) => {
+        if (e.metric && !e.lift && !e.run) { if (p.goal === 'strength') e.lift = e.metric; else if (p.goal === 'endurance') e.run = e.metric; }
+      });
+      p.goal = FP.primaryGoal(p.goals, p);
+    }
   }
 
   (async function init() {
