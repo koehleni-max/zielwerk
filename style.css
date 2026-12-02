@@ -231,6 +231,20 @@ input[type=search], input[type=time] { width: 100%; background: var(--panel2); b
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- Wissen ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 8px 14px; font-size: .85rem; font-weight: 700; cursor: pointer; min-height: 38px; }
+.chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+details.wk summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+details.wk summary::-webkit-details-marker { display: none; }
+details.wk summary::after { content: '+'; margin-left: auto; color: var(--accent); font-weight: 800; font-size: 1.2rem; }
+details.wk[open] summary::after { content: '–'; }
+details.wk[open] summary { margin-bottom: 10px; }
+details.wk p { margin: 0 0 10px; font-size: .93rem; line-height: 1.5; }
+details.wk .badge { font-size: .66rem; padding: 3px 9px; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.train-day .link, .link { text-align: left; font: inherit; }
+
 /* ---------- Handy ---------- */
 @media (max-width: 720px) {
   .tabs {

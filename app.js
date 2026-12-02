@@ -6,7 +6,7 @@
 
   const fresh = () => ({ profile: null, log: [], days: {}, customPlan: null, best: 0, meals: [] });
   let state = fresh();
-  const ui = { loading: true, tab: 'home', step: 0, draft: null, editing: false, err: '', authMode: 'login', authMsg: '', ff: null, ffKey: '', planDraft: null, waterGoal: 8, fd: { q: '', results: [], sel: null, manual: false, msg: '' } };
+  const ui = { loading: true, tab: 'home', step: 0, draft: null, editing: false, err: '', authMode: 'login', authMsg: '', ff: null, ffKey: '', planDraft: null, waterGoal: 8, wk: { sec: 'lex', cat: 'supp', q: '', open: '' }, calc: {}, gym: { plz: '', r: 10, res: null, msg: '', place: '' }, fd: { q: '', results: [], sel: null, manual: false, msg: '' } };
 
   const GOALS = { fat: 'Abnehmen', muscle: 'Muskelaufbau', strength: 'Kraft steigern', endurance: 'Ausdauer' };
   const EXP = { a: 'Anfänger', f: 'Fortgeschritten', e: 'Erfahren' };
@@ -33,9 +33,10 @@
     train: '<path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/>',
     food: '<path d="M7 3v8a2 2 0 0 0 2 2v8M5 3v5M9 3v5M17 3c-2 2-3 4-3 7h3v11"/>',
     track: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    wiki: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 8h6M9 12h6"/>',
     me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
   };
-  const TABS = [['home', 'Heute'], ['train', 'Training'], ['food', 'Ernährung'], ['track', 'Fortschritt'], ['me', 'Profil']];
+  const TABS = [['home', 'Heute'], ['train', 'Training'], ['food', 'Ernährung'], ['track', 'Fortschritt'], ['wiki', 'Wissen'], ['me', 'Profil']];
 
   /* ---------- Helfer ---------- */
   let toastTimer, saveTimer;
@@ -410,7 +411,7 @@
       ${plan.health.length ? `<div class="note"><p><b>Angepasst an:</b> ${plan.health.map(([t]) => esc(t)).join(', ')}. Details stehen unter „Heute“.</p></div>` : ''}
       <section class="days">${days.map((d) => `<article class="day">
           <header class="${d.type || 'kraft'}"><b>${esc(d.day)}</b><h3>${esc(d.title)}</h3></header>
-          <ul>${d.items.map((i) => `<li><span>${esc(i.name)}</span><em>${esc(i.info || '')}</em></li>`).join('') || '<li><span class="muted">Noch keine Übungen</span></li>'}</ul>
+          <ul>${d.items.map((i) => `<li><span>${FP.wiki.exercise(i.name) ? `<button class="link" data-act="wkex" data-n="${esc(i.name)}" title="Ausführung ansehen">${esc(i.name)}</button>` : esc(i.name)}</span><em>${esc(i.info || '')}</em></li>`).join('') || '<li><span class="muted">Noch keine Übungen</span></li>'}</ul>
         </article>`).join('')}</section>
       <section class="card"><h2>So steigerst du dich</h2><ul class="bullets">${tr.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></section>
       <section class="card"><h2>Deine Phasen</h2>
@@ -639,13 +640,152 @@
       </section>`;
   }
 
+  /* ---------- Wissen: Lexikon, Rechner, Gyms, Angebote ---------- */
+  const WK_SEC = [['lex', 'Lexikon'], ['calc', 'Rechner'], ['gyms', 'Gyms'], ['deals', 'Angebote']];
+  const DEAL_TERMS = ['High Protein', 'Skyr', 'Magerquark', 'Hüttenkäse', 'Proteinpudding', 'Proteinriegel', 'Proteinshake', 'Whey', 'Hähnchenbrust', 'Putenbrust', 'Hackfleisch', 'Lachs', 'Thunfisch', 'Eier', 'Linsen', 'Haferflocken'];
+  const ext = (url, label, cls) => `<a class="${cls || 'btn ghost small'}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+
+  function wkListHtml() {
+    const W = FP.wiki, k = ui.wk, list = W.list(k.cat, k.q);
+    if (!list.length) return '<p class="muted">Nichts gefunden – versuch einen anderen Begriff.</p>';
+    const catName = Object.fromEntries(W.CATS);
+    const yt = k.q ? false : k.cat === 'ytde' || k.cat === 'yten';
+    return (yt ? '<p class="muted" style="font-size:.85rem">Auswahl aus dem Gedächtnis, ohne Rangfolge. Die Links öffnen die YouTube-Suche nach dem Kanal.</p>' : '') +
+      list.map((i) => {
+        const st = W.STATUS[i.st];
+        return `<details class="meal wk"${k.open === i.t || list.length === 1 ? ' open' : ''}><summary><b>${esc(i.t)}</b>${st ? ` <span class="badge ${st[1]}">${st[0]}</span>` : ''}${k.q ? ` <small class="muted">${catName[i.c]}</small>` : ''}</summary>
+          ${i.x.map(([h, t]) => `<p>${h ? `<b>${esc(h)}:</b> ` : ''}${esc(t)}</p>`).join('')}
+          ${i.yt ? ext('https://www.youtube.com/results?search_query=' + encodeURIComponent(i.yt), 'Auf YouTube suchen') : ''}
+          ${i.c === 'ex' ? ext('https://www.youtube.com/results?search_query=' + encodeURIComponent(i.t.split(' / ')[0].split(' (')[0] + ' richtige Ausführung'), 'Video zur Ausführung suchen') : ''}
+        </details>`;
+      }).join('');
+  }
+
+  function calcHtml() {
+    const c = ui.calc, out = { bmi: '', rm: '' };
+    const h = Number(c.h), w = Number(c.w);
+    if (h >= 100 && h <= 230 && w >= 30 && w <= 350) {
+      const m2 = Math.pow(h / 100, 2), bmi = w / m2;
+      const cls = bmi < 18.5 ? ['Untergewicht', 'warn'] : bmi < 25 ? ['Normalgewicht', 'ok'] : bmi < 30 ? ['Übergewicht', 'warn'] : bmi < 35 ? ['Adipositas Grad I', 'bad'] : bmi < 40 ? ['Adipositas Grad II', 'bad'] : ['Adipositas Grad III', 'bad'];
+      out.bmi = `<div class="bigline">BMI ${nf(bmi, 1)} <span class="badge ${cls[1]}">${cls[0]}</span></div>
+        <p class="muted" style="margin:8px 0 0">Normalgewicht bei ${nf(h)} cm: ${nf(18.5 * m2, 1)}–${nf(24.9 * m2, 1)} kg. Der BMI unterscheidet nicht zwischen Muskeln und Fett – bei sehr muskulösen Menschen fällt er zu hoch aus.</p>`;
+    }
+    const kg = Number(c.kg), reps = Number(c.reps);
+    if (kg > 0 && reps >= 1 && reps <= 20) {
+      const rm = reps === 1 ? kg : kg * (1 + reps / 30);
+      out.rm = `<div class="bigline">ca. ${nf(rm, 1)} kg für 1 Wiederholung</div>
+        <ul class="list" style="margin-top:10px">${[[95, '2'], [90, '4'], [85, '6'], [80, '8'], [75, '10'], [70, '12'], [60, '15+']].map(([pc, r]) => `<li><span>${pc} % · etwa ${r} Wdh.</span><em>${nf(Math.round((rm * pc) / 100 / 2.5) * 2.5, 1)} kg</em></li>`).join('')}</ul>
+        <p class="muted" style="margin:8px 0 0;font-size:.85rem">Schätzung nach der Epley-Formel. Am genauesten bei 2–10 Wiederholungen.</p>`;
+    }
+    return out;
+  }
+
+  function gymsHtml() {
+    const g = ui.gym;
+    const maps = /^\d{5}$/.test(g.plz) ? `<div class="row" style="margin-bottom:12px">${ext('https://www.google.com/maps/search/' + encodeURIComponent('Fitnessstudio ' + g.plz), 'Studios auf Google Maps ansehen')}</div>` : '';
+    if (g.msg) return `<p class="muted">${esc(g.msg)}</p>${/Suche/.test(g.msg) ? '' : maps}`;
+    if (!g.res) return '';
+    return `<p class="muted" style="font-size:.85rem">${g.res.length} Treffer rund um ${esc(g.place)}, sortiert nach Entfernung (Luftlinie).</p>${maps}` + g.res.map((r) => `<div class="meal">
+        <div class="row between"><h3 style="margin:0">${esc(r.name)}</h3><b>${nf(r.dist, 1)} km</b></div>
+        <small class="muted" style="display:block;margin:4px 0 8px">${esc(r.addr || 'Adresse nicht hinterlegt')}${r.hours ? ` · ${esc(r.hours)}` : ''}</small>
+        <p style="margin:0 0 10px"><b>Preis:</b> ${r.price ? `${r.price} pro Monat <small class="muted">(Circa-Wert der Kette, je nach Studio und Vertrag)</small>` : '<span class="muted">nicht bekannt – steht auf der Website des Studios</span>'}</p>
+        <div class="row">${r.web ? ext(r.web, 'Website') : ext('https://www.google.com/search?q=' + encodeURIComponent(r.name + ' ' + (r.city || g.place) + ' Preise'), 'Preise suchen')}${ext(`https://www.openstreetmap.org/?mlat=${r.lat}&mlon=${r.lon}#map=17/${r.lat}/${r.lon}`, 'Karte')}</div>
+      </div>`).join('');
+  }
+
+  async function findGyms() {
+    const g = ui.gym, box = () => document.getElementById('gymRes');
+    const show = () => { if (box()) box().innerHTML = gymsHtml(); };
+    if (!/^\d{5}$/.test(g.plz)) { g.msg = 'Bitte gib eine fünfstellige Postleitzahl ein.'; g.res = null; return show(); }
+    g.msg = 'Suche Studios …'; g.res = null; show();
+    try {
+      const geo = await fetch('https://nominatim.openstreetmap.org/search?format=json&country=de&limit=1&postalcode=' + g.plz).then((r) => r.json());
+      if (!geo.length) { g.msg = 'Diese Postleitzahl wurde nicht gefunden.'; return show(); }
+      const lat = Number(geo[0].lat), lon = Number(geo[0].lon), rad = Number(g.r) * 1000;
+      g.place = geo[0].display_name.split(',').slice(0, 3).join(',');
+      const q = `[out:json][timeout:12];nwr["leisure"="fitness_centre"](around:${rad},${lat},${lon});out center tags 80;`;
+      // öffentliche Kartenserver sind oft überlastet: mehrere nacheinander versuchen, je max. 13 s
+      let data = null;
+      for (const host of ['https://overpass-api.de', 'https://overpass.private.coffee', 'https://overpass.kumi.systems']) {
+        const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 13000);
+        try {
+          const res = await fetch(host + '/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal });
+          if (res.ok) { data = await res.json(); clearTimeout(timer); break; }
+        } catch (e) { /* nächster Server */ }
+        clearTimeout(timer);
+      }
+      if (!data) throw new Error('busy');
+      const rad2 = (x) => (x * Math.PI) / 180;
+      const seen = new Set();
+      g.res = (data.elements || []).map((e) => {
+        const t = e.tags || {}, la = e.lat || (e.center || {}).lat, lo = e.lon || (e.center || {}).lon;
+        if (!t.name || la == null) return null;
+        const a = Math.pow(Math.sin(rad2(la - lat) / 2), 2) + Math.cos(rad2(lat)) * Math.cos(rad2(la)) * Math.pow(Math.sin(rad2(lo - lon) / 2), 2);
+        const hit = FP.wiki.GYM_PRICES.find(([re]) => re.test(t.name + ' ' + (t.brand || '')));
+        const web = t.website || t['contact:website'] || '';
+        return { name: t.name, lat: la, lon: lo, dist: 12742 * Math.asin(Math.sqrt(a)), city: t['addr:city'] || '',
+          addr: [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+          hours: t.opening_hours || '', web: /^https?:\/\//.test(web) ? web : web ? 'https://' + web : '', price: hit ? hit[1] : '' };
+      }).filter((x) => x && !seen.has(x.name + x.addr) && seen.add(x.name + x.addr)).sort((a, b) => a.dist - b.dist);
+      g.msg = g.res.length ? '' : `Im Umkreis von ${g.r} km ist in OpenStreetMap kein Studio eingetragen. Versuch einen größeren Umkreis.`;
+    } catch (e) { g.msg = 'Die freien Kartenserver sind gerade überlastet. Versuch es in ein paar Minuten noch einmal – oder nutze den Google-Maps-Knopf.'; g.res = null; }
+    show();
+  }
+
+  function viewWiki(p, plan) {
+    const k = ui.wk, W = FP.wiki;
+    if (ui.calc.h == null) { const last = plan.entries[plan.entries.length - 1]; ui.calc = { h: p.height, w: last ? last.weight : p.weight, kg: '', reps: '' }; }
+    const head = `<section class="card hero"><div class="eyebrow">Wissen</div><h1>Nachschlagen &amp; Rechnen</h1>
+        <div class="chips" style="margin-top:14px">${WK_SEC.map(([s, l]) => `<button class="chip ${k.sec === s ? 'on' : ''}" data-act="wksec" data-s="${s}">${l}</button>`).join('')}</div></section>`;
+    let body;
+    if (k.sec === 'lex') {
+      body = `<section class="card">
+          <input type="search" id="wkSearch" value="${esc(k.q)}" placeholder="Alles durchsuchen, z. B. Kreatin, Kniebeuge, RPE" autocomplete="off" aria-label="Lexikon durchsuchen" style="width:100%">
+          <div class="chips" id="wkCats" style="margin:12px 0 14px">${W.CATS.map(([c, l]) => `<button class="chip ${!k.q && k.cat === c ? 'on' : ''}" data-act="wkcat" data-c="${c}">${l}</button>`).join('')}</div>
+          <div id="wkList">${wkListHtml()}</div>
+          <div class="note" style="margin-top:14px"><p>Die Texte ordnen ein und ersetzen keine ärztliche Beratung. Zu verbotenen oder verschreibungspflichtigen Substanzen stehen hier bewusst Wirkung, Risiken und Rechtslage – keine Dosierungen.</p></div>
+        </section>`;
+    } else if (k.sec === 'calc') {
+      const o = calcHtml(), c = ui.calc;
+      body = `<section class="card"><h2>BMI-Rechner</h2>
+          <div class="grid2">${num('calc_h', 'Größe', c.h, 'cm', 'min="100" max="230" data-calc="h"')}${num('calc_w', 'Gewicht', c.w, 'kg', 'min="30" max="350" step="0.1" data-calc="w"')}</div>
+          <div id="calcBmi" style="margin-top:14px">${o.bmi}</div></section>
+        <section class="card"><h2>Maximalkraft-Rechner (1RM)</h2>
+          <p class="muted" style="margin:0 0 12px">Gib ein, wie viel Gewicht du wie oft sauber geschafft hast.</p>
+          <div class="grid2">${num('calc_kg', 'Gewicht', c.kg, 'kg', 'min="1" max="500" step="0.5" data-calc="kg"')}${num('calc_reps', 'Wiederholungen', c.reps, '', 'min="1" max="20" step="1" data-calc="reps"')}</div>
+          <div id="calcRm" style="margin-top:14px">${o.rm}</div></section>
+        <section class="card"><h2>Deine Plan-Werte</h2><ul class="list">
+          <li><span>Grundumsatz</span><em>${nf(plan.bmr)} kcal</em></li><li><span>Tagesverbrauch</span><em>${nf(plan.tdee)} kcal</em></li>
+          <li><span>Tagesziel</span><em>${nf(plan.kcal)} kcal · ${nf(plan.protein)} g Protein</em></li><li><span>Wasser</span><em>${nf(plan.water, 1)} l</em></li></ul></section>`;
+    } else if (k.sec === 'gyms') {
+      const g = ui.gym;
+      body = `<section class="card"><h2>Fitnessstudios in deiner Nähe</h2>
+          <form data-form="gyms" class="row" style="align-items:flex-end">
+            <label class="field" style="flex:1;min-width:130px"><span>Postleitzahl</span><input type="text" inputmode="numeric" name="plz" maxlength="5" value="${esc(g.plz)}" placeholder="z. B. 10115" autocomplete="postal-code"></label>
+            <label class="field" style="min-width:110px"><span>Umkreis</span><select name="r">${[5, 10, 20, 30].map((r) => `<option value="${r}"${Number(g.r) === r ? ' selected' : ''}>${r} km</option>`).join('')}</select></label>
+            <button class="btn">Suchen</button></form>
+          <div id="gymRes" style="margin-top:16px">${gymsHtml()}</div>
+          <div class="note" style="margin-top:14px"><p>Die Studios kommen aus OpenStreetMap, einer freien Karte – einzelne Studios können fehlen. Eine freie Datenquelle für Studiopreise gibt es nicht: Bei bekannten Ketten zeigt Zielwerk Circa-Preise, bei allen anderen führt der Knopf zur Website oder Preissuche.</p></div>
+        </section>`;
+    } else {
+      const links = (t) => `${ext('https://www.kaufda.de/search?query=' + encodeURIComponent(t), 'kaufDA')}${ext('https://www.marktguru.de/search/' + encodeURIComponent(t), 'marktguru')}`;
+      body = `<section class="card"><h2>Angebote für eiweißreiche Lebensmittel</h2>
+          <p class="muted" style="margin:0 0 14px">Tippe auf ein Portal, um die Prospekt-Angebote dieser Woche zu sehen (Aldi, Lidl, Rewe, Edeka, Penny, Netto, Kaufland …). Dort einmal deinen Standort festlegen.</p>
+          <form data-form="deals" class="row" style="margin-bottom:14px"><input type="search" name="q" placeholder="Eigenes Produkt, z. B. Proteinjoghurt" style="flex:1;min-width:160px" aria-label="Produkt suchen"><button class="btn small">Angebote suchen</button></form>
+          <ul class="list">${DEAL_TERMS.map((t) => `<li><span>${t}</span><em class="row" style="gap:6px">${links(t)}</em></li>`).join('')}</ul>
+          <div class="note" style="margin-top:14px"><p>Die Supermärkte stellen ihre Wochenangebote nicht als freie Daten bereit. Zielwerk kann sie deshalb nicht direkt anzeigen, sondern öffnet die passende Suche bei den Prospekt-Portalen.</p></div>
+        </section>`;
+    }
+    return head + body;
+  }
+
   function renderMain() {
     const p = state.profile, plan = FP.computePlan(p, state.log), m = FP.metric(p);
     ui.glass = ((p.custom || {}).glass > 0 ? p.custom.glass : 250) / 1000;
     ui.waterGoal = Math.max(1, Math.min(30, Math.round(plan.water / ui.glass)));
     const sk = streak();
     if (sk > (state.best || 0)) state.best = sk;
-    const view = { home: viewHome, train: viewTrain, food: viewFood, track: viewTrack, me: viewMe }[ui.tab](p, plan, m);
+    const view = { home: viewHome, train: viewTrain, food: viewFood, track: viewTrack, wiki: viewWiki, me: viewMe }[ui.tab](p, plan, m);
     app.innerHTML = `${header()}
       <nav class="tabs" aria-label="Bereiche">${TABS.map(([k, l]) => `<button data-act="tab" data-tab="${k}" class="${ui.tab === k ? 'on' : ''}" ${ui.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${l}</button>`).join('')}</nav>
       <main class="wrap">${view}<p class="disclaimer">Zielwerk rechnet mit anerkannten Faustformeln und ersetzt keine ärztliche oder ernährungsmedizinische Beratung.</p></main>`;
@@ -742,6 +882,14 @@
       ui.fd.sel = r; render();
     }
     else if (act === 'fdclear') { ui.fd = { q: '', results: [], sel: null, manual: false, msg: '' }; render(); }
+    else if (act === 'wksec') { ui.wk.sec = el.dataset.s; render(); }
+    else if (act === 'wkcat') { ui.wk.cat = el.dataset.c; ui.wk.q = ''; ui.wk.open = ''; render(); }
+    else if (act === 'wkex') {
+      const e = FP.wiki.exercise(el.dataset.n);
+      ui.tab = 'wiki'; ui.wk = { sec: 'lex', cat: 'ex', q: '', open: e ? e.t : '' };
+      render();
+      const o = app.querySelector('details.wk[open]'); if (o) o.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0);
+    }
     else if (act === 'mealsave') {
       const picked = [...document.querySelectorAll('.fdchk:checked')].map((c) => Number(c.value));
       const items = (dayOf(today).food || []).filter((_, ix) => !picked.length || picked.includes(ix)).map((i) => ({ ...i }));
@@ -798,6 +946,16 @@
   app.addEventListener('input', (ev) => {
     const t = ev.target;
     if (t.type === 'range') t.parentElement.querySelector('output').textContent = t.name === 'weeks' ? `${t.value} Wochen` : t.value;
+    else if (t.id === 'wkSearch') {
+      ui.wk.q = t.value; ui.wk.open = '';
+      document.getElementById('wkList').innerHTML = wkListHtml();
+      document.querySelectorAll('#wkCats .chip').forEach((b) => b.classList.toggle('on', !t.value && b.dataset.c === ui.wk.cat));
+    }
+    else if (t.dataset.calc) {
+      ui.calc[t.dataset.calc] = t.value.replace(',', '.');
+      const o = calcHtml();
+      document.getElementById('calcBmi').innerHTML = o.bmi; document.getElementById('calcRm').innerHTML = o.rm;
+    }
     else if (t.id === 'fdSearch') {
       ui.fd.q = t.value; ui.fd.results = FP.food.search(t.value);
       ui.fd.msg = t.value.trim().length >= 2 && !ui.fd.results.length ? 'Nicht in der eingebauten Liste – tippe auf „Produkte suchen“.' : '';
@@ -831,6 +989,16 @@
       render(); window.scrollTo(0, 0);
     }
 
+    else if (kind === 'gyms') {
+      const fd = new FormData(form);
+      ui.gym.plz = String(fd.get('plz') || '').trim(); ui.gym.r = Number(fd.get('r')) || 10;
+      await findGyms();
+    }
+    else if (kind === 'deals') {
+      const q = String(new FormData(form).get('q') || '').trim();
+      if (q.length < 2) return toast('Gib zuerst ein Produkt ein.');
+      window.open('https://www.kaufda.de/search?query=' + encodeURIComponent(q), '_blank', 'noopener');
+    }
     else if (kind === 'custom') {
       const fd = new FormData(form), c = {};
       ['kcal', 'protein', 'carbs', 'fat', 'water', 'glass'].forEach((k) => { const x = n(fd.get('c_' + k)); if (x > 0) c[k] = x; });
