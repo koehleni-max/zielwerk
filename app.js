@@ -639,7 +639,9 @@
       <section class="card"><h2>Als App installieren</h2>
         ${window.matchMedia('(display-mode: standalone)').matches ? '<p class="muted" style="margin:0">Zielwerk läuft gerade als installierte App.</p>'
           : `<p class="muted" style="margin:0 0 12px">Zielwerk lässt sich wie eine App auf dem Startbildschirm ablegen – mit eigenem Symbol, ohne Browserleiste.</p>
-          ${ui.installEvt ? '<button class="btn" data-act="install">App installieren</button>' : '<p style="margin:0"><b>Android (Chrome):</b> Menü ⋮ oben rechts → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br><b>iPhone (Safari):</b> Teilen-Symbol → „Zum Home-Bildschirm“.</p>'}`}
+          ${ui.installEvt ? '<button class="btn" data-act="install">App installieren</button>' : '<p style="margin:0"><b>Android (Chrome):</b> Menü ⋮ oben rechts → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br><b>iPhone (Safari):</b> Teilen-Symbol → „Zum Home-Bildschirm“.</p>'}
+          <p class="muted" style="margin:14px 0 10px">Oder als Android-Datei zum Weitergeben. Beim Installieren fragt Android nach der Erlaubnis für „unbekannte Quellen“.</p>
+          <a class="btn ghost small" href="zielwerk.apk" download>Android-App (APK) herunterladen</a>`}
       </section>
       <section class="card"><h2>Konto</h2>
         ${store.cloud ? `<p>Angemeldet als <b>${esc(store.user().email)}</b>. Dein Plan wird in deinem Konto gespeichert und ist auf jedem Gerät verfügbar.</p><button class="btn ghost" data-act="logout">Abmelden</button>`
